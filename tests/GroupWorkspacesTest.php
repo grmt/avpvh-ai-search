@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Geweb\AISearch\{ConversationAjaxController, ConversationManager, ConversationSharing, FrontendAiAccess, UserScope, UserScopeMigration, WorkspacePageVisibility};
+use Geweb\AISearch\{ChatArchiveController, ConversationAjaxController, ConversationManager, ConversationSharing, FrontendAiAccess, UserScope, UserScopeMigration, WorkspacePageVisibility};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/security-stubs.php';
@@ -21,6 +21,7 @@ if (!class_exists('WP_Query')) {
         public function set_404(): void { $this->is404 = true; }
     }
 }
+if (!function_exists('add_action')) { function add_action(string $hook, $callback, int $priority = 10, int $args = 1): void { $GLOBALS['security_actions'][$hook] = $callback; } }
 if (!function_exists('get_userdata')) { function get_userdata(int $id) { return $id > 0 ? new WP_User($id, 'User ' . $id) : false; } }
 if (!function_exists('get_queried_object_id')) { function get_queried_object_id(): int { return $GLOBALS['security_queried'] ?? 0; } }
 if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return ($GLOBALS['security_queried'] ?? 0) > 0; } }
@@ -247,5 +248,44 @@ final class GroupWorkspacesTest extends TestCase {
         $admin = new WP_Query(['post_type' => 'page']);
         $visibility->filterQuery($admin);
         self::assertSame('', $admin->get('meta_query'));
+    }
+
+    public function testVisibilityHooksAndVisiblePagesStayUntouched(): void {
+        $GLOBALS['security_actions'] = [];
+        $visibility = new WorkspacePageVisibility();
+        $visibility->registerHooks();
+        self::assertArrayHasKey('pre_get_posts', $GLOBALS['security_actions']);
+        self::assertArrayHasKey('template_redirect', $GLOBALS['security_actions']);
+
+        $GLOBALS['security_post_meta'][51] = ['workspace_id' => 'board'];
+        $GLOBALS['security_queried'] = 51;
+        $visibility->hideSingularPage();
+        self::assertFalse($GLOBALS['wp_query']->is404);
+        self::assertSame(200, $GLOBALS['security_status']);
+    }
+
+    public function testPrivateArchiveChatsNeedPrivateReadCapabilities(): void {
+        $controller = (new ReflectionClass(ChatArchiveController::class))->newInstanceWithoutConstructor();
+        $canViewPrivate = new ReflectionMethod($controller, 'canViewPrivate');
+        self::assertFalse($canViewPrivate->invoke($controller));
+        $GLOBALS['security_caps'][1]['read_private_posts'] = true;
+        self::assertFalse($canViewPrivate->invoke($controller));
+        $GLOBALS['security_caps'][1]['read_private_pages'] = true;
+        self::assertTrue($canViewPrivate->invoke($controller));
+    }
+
+    public function testSharingEndpointsNeedFrontendAccess(): void {
+        $GLOBALS['security_user_meta'][1] = [];
+        $controller = new ConversationAjaxController(new ConversationManager());
+        foreach (['ajaxShareFrontendConversation', 'ajaxGetSharedConversations', 'ajaxGetSharedConversation'] as $method) {
+            self::assertSame(403, $this->jsonError([$controller, $method]), $method);
+        }
+    }
+
+    public function testMissingChatsAndUsersAreHandled(): void {
+        self::assertFalse((new ConversationManager())->setSharedWorkspaceIds('missing', ['board']));
+        $displayName = new ReflectionMethod(ConversationSharing::class, 'displayName');
+        self::assertSame('', $displayName->invoke(null, 0));
+        self::assertSame('User 7', $displayName->invoke(null, 7));
     }
 }

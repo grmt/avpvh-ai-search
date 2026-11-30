@@ -200,6 +200,21 @@ class ReferencedAttachmentResolver {
             : null;
     }
 
+    /**
+     * The real path of an existing file inside uploads, or null for symlinks,
+     * dot or private paths and anything that resolves outside uploads.
+     */
+    public static function resolveSafeUploadFile(string $path): ?string {
+        $uploads = wp_get_upload_dir();
+        $realBase = realpath((string) ($uploads['basedir'] ?? ''));
+        $realPath = realpath($path);
+        if ($realBase === false || $realPath === false || is_link($path) || !is_file($realPath)) {
+            return null;
+        }
+        $prefix = rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        return str_starts_with($realPath, $prefix) && !self::isPrivatePath($realPath, $prefix) ? $realPath : null;
+    }
+
     private static function isPrivatePath(string $filePath, string $prefix): bool {
         $relative = wp_normalize_path(substr($filePath, strlen($prefix)));
         if (preg_match('#(^|/)(private|\.[^/]+)(/|$)#i', $relative)) {

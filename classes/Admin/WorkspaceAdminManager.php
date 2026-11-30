@@ -114,7 +114,7 @@ class WorkspaceAdminManager {
         $workspaceId = isset($_POST['geweb_workspace_assignment_workspace_id'])
             ? WorkspaceRegistry::normalizeWorkspaceId((string) wp_unslash($_POST['geweb_workspace_assignment_workspace_id']))
             : '';
-        if ($workspaceId === '') {
+        if ($workspaceId === '' || !(new WorkspaceRegistry())->workspaceExists($workspaceId)) {
             return;
         }
 
@@ -172,7 +172,7 @@ class WorkspaceAdminManager {
      * @return array<int,string>
      */
     private function parseCsvList(string $value): array {
-        $items = array_map('trim', explode(',', $value));
+        $items = array_map(static fn(string $item): string => sanitize_text_field(trim($item)), explode(',', $value));
         $items = array_filter($items, static function (string $item): bool {
             return $item !== '';
         });

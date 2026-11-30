@@ -110,10 +110,21 @@ class ReferencedDocumentGeminiUploadService {
 
         // tempnam() reserves a unique name; the upload needs a .md extension, so
         // write next to it and drop the empty reservation file.
+        // 'x' fails if the name already exists (no pre-planted file or symlink),
+        // and the file is readable by the web server user only.
         $markdownPath = $tempPath . '.md';
-        $written = file_put_contents($markdownPath, $markdown);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- exclusive create needs fopen
+        $handle = @fopen($markdownPath, 'xb');
         wp_delete_file($tempPath);
-        if ($written === false) {
+        if ($handle === false) {
+            throw new ReferencedDocumentException('Could not create a temporary Markdown file.');
+        }
+        chmod($markdownPath, 0600);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+        $written = fwrite($handle, $markdown);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+        fclose($handle);
+        if ($written !== strlen($markdown)) {
             wp_delete_file($markdownPath);
             throw new ReferencedDocumentException('Could not write converted Markdown.');
         }

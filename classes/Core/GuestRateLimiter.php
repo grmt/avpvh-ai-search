@@ -18,16 +18,34 @@ class GuestRateLimiter {
         $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
         // Never trust client-supplied forwarding headers or scope cookies.
         $identity = hash_hmac('sha256', $ip, wp_salt('auth'));
-        $allowed = self::consume('site_requests', 10000, DAY_IN_SECONDS)
-            && self::consume('requests_' . $identity, 120, MINUTE_IN_SECONDS);
+        // Per-IP buckets first: one address cannot drain the site-wide budgets.
+        $allowed = self::consume('requests_' . $identity, 120, MINUTE_IN_SECONDS)
+            && self::consume('requests_day_' . $identity, 1000, DAY_IN_SECONDS)
+            && self::consume('site_requests', 10000, DAY_IN_SECONDS);
         if ($allowed && $action === 'geweb_ai_chat') {
-            $allowed = self::consume('site_chat', 100, DAY_IN_SECONDS)
+            $allowed = self::consume('chat_burst_' . $identity, 5, MINUTE_IN_SECONDS)
                 && self::consume('chat_' . $identity, 20, DAY_IN_SECONDS)
-                && self::consume('chat_burst_' . $identity, 5, MINUTE_IN_SECONDS);
+                && self::consume('site_chat', 100, DAY_IN_SECONDS);
         }
         if (!$allowed) {
-            wp_send_json_error(['message' => __('Guest request limit reached. Please try again later.', 'avpvh-ai-search')], 429);
+            self::reject();
         }
+    }
+
+    /** AI chat limits for signed-in users other than administrators. */
+    public static function enforceForUser(int $userId): void {
+        if ($userId <= 0 || user_can($userId, 'manage_options')) {
+            return;
+        }
+        $allowed = self::consume('user_chat_burst_' . $userId, 5, MINUTE_IN_SECONDS)
+            && self::consume('user_chat_' . $userId, 60, HOUR_IN_SECONDS);
+        if (!$allowed) {
+            self::reject();
+        }
+    }
+
+    private static function reject(): void {
+        wp_send_json_error(['message' => __('Request limit reached. Please try again later.', 'avpvh-ai-search')], 429);
     }
 
     public static function consume(string $key, int $limit, int $windowSeconds): bool {

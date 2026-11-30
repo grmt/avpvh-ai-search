@@ -4,6 +4,7 @@ namespace Geweb\AISearch;
 defined('ABSPATH') || exit;
 
 trait WPAjaxTrait {
+    private const MAX_TEMPORARY_PROMPT_CHARS = 8000;
     public function ajaxSearch(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
 
@@ -50,6 +51,7 @@ trait WPAjaxTrait {
         if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
             wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
         }
+        GuestRateLimiter::enforceForUser(get_current_user_id());
 
         // phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         $rawMessages = isset($_POST['messages']) && is_array($_POST['messages']) ? wp_unslash($_POST['messages']) : [];
@@ -57,6 +59,11 @@ trait WPAjaxTrait {
         $conversationId = isset($_POST['conversation_id']) ? FrontendAiContext::sanitizeConversationId(wp_unslash($_POST['conversation_id'])) : '';
         $requestedModel = isset($_POST['model']) ? sanitize_text_field(wp_unslash($_POST['model'])) : '';
         $temporaryPrompt = isset($_POST['temporary_prompt']) ? PromptSupport::normalizePromptInput($_POST['temporary_prompt']) : '';
+
+        // Guests may not replace the system instruction; everyone else within a fixed size.
+        if ($temporaryPrompt !== '' && (!is_user_logged_in() || mb_strlen($temporaryPrompt) > self::MAX_TEMPORARY_PROMPT_CHARS)) {
+            wp_send_json_error(['message' => __('A temporary prompt is not allowed here or is too long.', 'avpvh-ai-search')], 400);
+        }
 
         if ($temporaryPrompt !== '' && PromptSupport::containsDisallowedUrl($temporaryPrompt)) {
             wp_send_json_error(['message' => 'Temporary prompt cannot contain URLs. Remove links and try again.'], 400);
@@ -119,12 +126,20 @@ trait WPAjaxTrait {
             $this->aiChatJobProcessor->process($jobId);
             exit;
         } catch (\Exception $e) {
-            wp_send_json_error(['message' => $e->getMessage()]);
+            error_log('geweb-ai-search: AI chat failed to start: ' . $e->getMessage());
+            // Upstream details stay in the log for anyone but administrators.
+            wp_send_json_error(['message' => current_user_can('manage_options')
+                ? $e->getMessage()
+                : __('Could not start the AI search. Please try again.', 'avpvh-ai-search')]);
         }
     }
 
     public function ajaxGetAiChatJob(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
+
+        if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
+        }
 
         $jobId = isset($_POST['job_id']) ? sanitize_text_field(wp_unslash($_POST['job_id'])) : '';
         if ($jobId === '') {
@@ -133,7 +148,7 @@ trait WPAjaxTrait {
 
         $job = $this->aiChatJobStore->read($jobId);
         // Only the user (or guest cookie) that started the job may read it.
-        if ($job !== null && (string) ($job['owner_scope'] ?? '') !== UserScope::getCurrentUserScopeKey()) {
+        if ($job !== null && !hash_equals((string) ($job['owner_scope'] ?? ''), UserScope::getCurrentUserScopeKey())) {
             $job = null;
         }
         if ($job === null) {
@@ -154,7 +169,8 @@ trait WPAjaxTrait {
             $payload['result'] = isset($job['result']) && is_array($job['result']) ? $job['result'] : [];
         } elseif ($payload['status'] === 'error') {
             $payload['message'] = trim((string) ($job['error_message'] ?? '')) ?: __('The AI request failed.', 'avpvh-ai-search');
-            $payload['meta'] = isset($job['error_meta']) && is_array($job['error_meta']) ? $job['error_meta'] : [];
+            // Request attempts and upstream details are diagnostics for administrators.
+            $payload['meta'] = current_user_can('manage_options') && isset($job['error_meta']) && is_array($job['error_meta']) ? $job['error_meta'] : [];
         }
 
         wp_send_json_success($payload);
@@ -210,8 +226,14 @@ trait WPAjaxTrait {
     }
 
     private function resolveRequestedModel(AIProviderInterface $provider, string $requestedModel): string {
-        $availableModels = $provider->getModels();
-        return in_array($requestedModel, $availableModels, true) ? $requestedModel : $provider->getModel();
+        // Only the models the frontend offers, not every model the key can reach.
+        $config = $this->frontendAiPromptManager->getFrontendAiChatModelConfig($provider);
+        $allowedModels = is_array($config['models'] ?? null) ? $config['models'] : [];
+        $selectedModel = (string) ($config['selected_model'] ?? '');
+        if (in_array($requestedModel, $allowedModels, true)) {
+            return $requestedModel;
+        }
+        return $selectedModel !== '' ? $selectedModel : $provider->getModel();
     }
 
     private function sendAsyncJsonAndContinue(array $payload): void {

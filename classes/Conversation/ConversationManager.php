@@ -4,6 +4,12 @@ namespace Geweb\AISearch;
 defined('ABSPATH') || exit;
 
 class ConversationManager {
+    private const MAX_STRUCTURE_DEPTH = 6;
+    private const MAX_STRUCTURE_ITEMS = 100;
+    private const MAX_STRUCTURE_STRING_CHARS = 20000;
+    private const MAX_MESSAGE_EXTRA_BYTES = 262144;
+    private const MAX_CONVERSATION_BYTES = 2097152;
+
     private const OPTION_CONVERSATIONS = 'geweb_aisearch_conversations';
     private const DEFAULT_CONVERSATION_LIMIT = 50;
     private const LABEL_UNTITLED_CONVERSATION = 'Untitled conversation';
@@ -382,11 +388,18 @@ class ConversationManager {
         }
 
         $sources = isset($message['sources']) && is_array($message['sources'])
-            ? array_values(array_filter($message['sources'], 'is_array'))
+            ? array_values(array_filter(self::sanitizeStoredStructure($message['sources']), 'is_array'))
             : [];
         $meta = isset($message['meta']) && is_array($message['meta'])
-            ? $message['meta']
+            ? self::sanitizeStoredStructure($message['meta'])
             : [];
+        // Client-supplied extras never outweigh the message itself.
+        if (strlen((string) wp_json_encode($meta)) > self::MAX_MESSAGE_EXTRA_BYTES) {
+            $meta = [];
+        }
+        while ($sources !== [] && strlen((string) wp_json_encode($sources)) > self::MAX_MESSAGE_EXTRA_BYTES) {
+            array_pop($sources);
+        }
         $isModelMessage = in_array($role, ['model', 'assistant', 'ai'], true);
 
         return [
@@ -396,6 +409,33 @@ class ConversationManager {
             'meta' => $isModelMessage ? $meta : [],
             'created_at' => $this->normalizeMessageCreatedAt($message),
         ];
+    }
+
+    /**
+     * Sanitize a client-supplied array (sources, meta) for storage: bounded depth
+     * and size, plain keys, scalar leaves with text sanitized.
+     *
+     * @param array<mixed> $value
+     * @return array<mixed>
+     */
+    public static function sanitizeStoredStructure(array $value, int $depth = 0): array {
+        $clean = [];
+        foreach (array_slice($value, 0, self::MAX_STRUCTURE_ITEMS, true) as $key => $item) {
+            $key = is_int($key) ? $key : substr((string) preg_replace('/[^A-Za-z0-9_-]/', '', (string) $key), 0, 64);
+            if ($key === '') {
+                continue;
+            }
+            if (is_array($item)) {
+                if ($depth < self::MAX_STRUCTURE_DEPTH) {
+                    $clean[$key] = self::sanitizeStoredStructure($item, $depth + 1);
+                }
+            } elseif (is_string($item)) {
+                $clean[$key] = sanitize_textarea_field(mb_substr($item, 0, self::MAX_STRUCTURE_STRING_CHARS));
+            } elseif (is_int($item) || is_float($item) || is_bool($item) || $item === null) {
+                $clean[$key] = $item;
+            }
+        }
+        return $clean;
     }
 
     private function sanitizeStoredModelContent(string $content): string {
@@ -466,6 +506,10 @@ class ConversationManager {
         $messages = array_values(array_slice($messages, -$maxMessages));
 
         while ($this->getConversationMessageLength($messages) > $maxChars && count($messages) > 2) {
+            array_shift($messages);
+        }
+        // Hard cap on everything stored, sources and meta included.
+        while (count($messages) > 1 && strlen((string) wp_json_encode($messages)) > self::MAX_CONVERSATION_BYTES) {
             array_shift($messages);
         }
 

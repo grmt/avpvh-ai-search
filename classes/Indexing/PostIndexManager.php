@@ -287,7 +287,7 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
         $this->saveExcludeSetting($postId);
         $postTypes = get_option('geweb_aisearch_post_types', []);
         if (in_array($post->post_type, $postTypes, true)) {
-            if ($this->isExcluded($postId) || $post->post_status !== 'publish') {
+            if ($this->isExcluded($postId) || $post->post_status !== 'publish' || $post->post_password !== '') {
                 $this->clearScheduledProcessing($postId);
                 $this->schedulePostProcessing($postId, 'delete');
                 $this->setStatus($postId, 'removing');
@@ -318,6 +318,7 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
         $totalQuery = new \WP_Query([
             'post_type' => $postTypes,
             'post_status' => 'publish',
+            'has_password' => false,
             'posts_per_page' => -1,
             'fields' => 'ids',
             'no_found_rows' => false,
@@ -329,6 +330,7 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
         $posts = get_posts([
             'post_type' => $postTypes,
             'post_status' => 'publish',
+            'has_password' => false,
             'posts_per_page' => $perPage,
             'paged' => $page,
             'fields' => 'ids',
@@ -399,6 +401,7 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
         $queryArgs = [
             'post_type' => $postTypes,
             'post_status' => 'publish',
+            'has_password' => false,
             'posts_per_page' => $perPage,
             'paged' => $page,
             'fields' => 'ids',
@@ -476,6 +479,10 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
 
         if (!current_user_can('edit_post', $postId)) {
             wp_send_json_error(['message' => self::MESSAGE_INSUFFICIENT_PERMISSIONS]);
+        }
+
+        if (!$this->isManagedPostType((string) get_post_type($postId))) {
+            wp_send_json_error(['message' => 'This post type is not selected for AI indexing.']);
         }
 
         if ($this->isExcluded($postId)) {
@@ -1191,9 +1198,12 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
             update_post_meta($postId, self::META_EXCLUDE, '1');
             $this->deleteDocumentForPost($postId, 'excluded');
             $result = ['success' => false, 'message' => 'The AI search page is excluded from AI indexing.'];
-        } elseif ($post->post_status !== 'publish') {
+        } elseif (!$this->isManagedPostType((string) $post->post_type)) {
+            $result = ['success' => false, 'message' => 'This post type is not selected for AI indexing.'];
+        } elseif ($post->post_status !== 'publish' || $post->post_password !== '') {
+            // Password-protected content is not public: never send it to the index.
             $this->deleteDocumentForPost($postId, 'not_indexed');
-            $result = ['success' => false, 'message' => 'Only published content can be indexed.'];
+            $result = ['success' => false, 'message' => 'Only published content without a password can be indexed.'];
         }
 
         return $result;

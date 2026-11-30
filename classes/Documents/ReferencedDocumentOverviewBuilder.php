@@ -48,6 +48,7 @@ class ReferencedDocumentOverviewBuilder {
         $posts = get_posts([
             'post_type' => $postTypes,
             'post_status' => 'publish',
+            'has_password' => false,
             'numberposts' => -1,
         ]);
         $debug = [

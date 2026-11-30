@@ -66,8 +66,14 @@ class Encryption {
 
         $key = get_option(self::OPTION_KEY);
         if (!$key) {
-            $key = base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES));
-            update_option(self::OPTION_KEY, $key, false);
+            // add_option() fails when a parallel request created the key first:
+            // then use that one, so no secret is encrypted with a lost key.
+            $generated = base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES));
+            if (!add_option(self::OPTION_KEY, $generated, '', false)) {
+                wp_cache_delete(self::OPTION_KEY, 'options');
+                $generated = (string) get_option(self::OPTION_KEY, $generated);
+            }
+            $key = $generated;
         }
         return self::decodeKey((string) $key);
     }

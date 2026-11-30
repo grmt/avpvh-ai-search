@@ -55,10 +55,21 @@ class AdminPreloadProgress {
      * @return array<string,mixed>|null
      */
     public static function get(string $jobId): ?array {
-        if ($jobId === '') {
+        $job = self::load($jobId);
+        // A job is read by the administrator who started it, not by another one.
+        if ($job === null || (int) ($job['user_id'] ?? 0) !== get_current_user_id()) {
             return null;
         }
+        return $job;
+    }
 
+    /**
+     * @return array<string,mixed>|null
+     */
+    private static function load(string $jobId): ?array {
+        if (!wp_is_uuid($jobId, 4)) {
+            return null;
+        }
         $job = get_transient(self::TRANSIENT_PREFIX . $jobId);
         return is_array($job) ? $job : null;
     }
@@ -120,7 +131,7 @@ class AdminPreloadProgress {
     }
 
     private static function updateStep(string $jobId, string $step, string $status, string $message): void {
-        $job = self::get($jobId);
+        $job = self::load($jobId);
         if (!is_array($job)) {
             return;
         }

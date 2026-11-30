@@ -102,6 +102,11 @@ class ReferencedDocumentManager {
             error_log('geweb-ai-search: uploadReferencedDocumentByHash could not resolve file hash ' . $fileHash);
             return false;
         }
+        // Private chats stay out of the shared store that answers every frontend user.
+        if (($reference['chat_visibility'] ?? '') === 'private') {
+            error_log('geweb-ai-search: uploadReferencedDocumentByHash refused a private chat document.');
+            return false;
+        }
 
         error_log('geweb-ai-search: uploadReferencedDocumentByHash starting for ' . (string) $reference['file_path']);
         $displayNameOverride = !empty($reference['managed_by_chat_library'])

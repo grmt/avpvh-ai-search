@@ -85,7 +85,7 @@ class AdminDataAjaxController {
             wp_send_json_error(['message' => self::MESSAGE_INSUFFICIENT_PERMISSIONS], 403);
         }
 
-        $jobId = isset($_REQUEST['job_id']) ? sanitize_text_field(wp_unslash($_REQUEST['job_id'])) : '';
+        $jobId = isset($_POST['job_id']) ? sanitize_text_field(wp_unslash($_POST['job_id'])) : '';
         $summary = AdminPreloadProgress::getSummary($jobId);
         if (!is_array($summary)) {
             wp_send_json_error(['message' => 'Progress job not found.'], 404);
@@ -436,13 +436,12 @@ class AdminDataAjaxController {
 
     public function ajaxRefreshGeminiStores(): void {
         $startedAt = microtime(true);
-        error_log('geweb-ai-search: ajaxRefreshGeminiStores started.');
         check_ajax_referer('geweb_ai_search_admin_actions', 'nonce');
 
         if (!current_user_can('manage_options')) {
-            error_log('geweb-ai-search: ajaxRefreshGeminiStores denied due to insufficient permissions.');
             wp_send_json_error(['message' => self::MESSAGE_INSUFFICIENT_PERMISSIONS], 403);
         }
+        error_log('geweb-ai-search: ajaxRefreshGeminiStores started.');
 
         $preloadJobId = isset($_POST['preload_job']) ? sanitize_text_field(wp_unslash($_POST['preload_job'])) : '';
         if ($preloadJobId !== '') {

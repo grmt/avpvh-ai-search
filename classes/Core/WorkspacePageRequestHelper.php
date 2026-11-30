@@ -76,9 +76,12 @@ class WorkspacePageRequestHelper {
     }
 
     /**
-     * @param string $value
+     * @param mixed $value
      */
-    public function validatePageStatus(string $value): bool {
+    public function validatePageStatus($value): bool {
+        if ($value !== null && !is_string($value)) {
+            return false;
+        }
         $status = sanitize_key((string) $value);
         if ($status === '') {
             return true;

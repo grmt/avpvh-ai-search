@@ -7,6 +7,20 @@ defined('ABSPATH') || exit;
  * AV-PvH File List (and legacy Simple File List) discovery and metadata helpers.
  */
 class SimpleFileListSupport {
+    /**
+     * Option values of other plugins: never let them instantiate objects.
+     *
+     * @param mixed $value
+     * @return mixed
+     */
+    public static function safeUnserialize($value) {
+        if (!is_string($value) || !is_serialized($value)) {
+            return $value;
+        }
+        // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize -- objects are disabled
+        return @unserialize(trim($value), ['allowed_classes' => false]);
+    }
+
     use SimpleFileListSupportHelpersTrait;
 
     private const AVPVH_FILES_OPTION_PREFIX = 'avpvh_flst_files_';
@@ -210,7 +224,7 @@ class SimpleFileListSupport {
             if (!is_array($row) || !isset($row['option_value'])) {
                 continue;
             }
-            $this->scanSimpleFileListMetadata(maybe_unserialize($row['option_value']), $targets, $niceNames);
+            $this->scanSimpleFileListMetadata(SimpleFileListSupport::safeUnserialize($row['option_value']), $targets, $niceNames);
         }
 
         foreach ($this->getSflCandidateTableNames() as $tableName) {
@@ -243,7 +257,7 @@ class SimpleFileListSupport {
             if (!is_array($row) || !isset($row['option_value'])) {
                 continue;
             }
-            $this->scanSimpleFileListModifiedMetadata(maybe_unserialize($row['option_value']), $targets, $modifiedMap);
+            $this->scanSimpleFileListModifiedMetadata(SimpleFileListSupport::safeUnserialize($row['option_value']), $targets, $modifiedMap);
         }
 
         foreach ($this->getSflCandidateTableNames() as $tableName) {

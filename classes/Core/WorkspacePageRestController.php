@@ -91,7 +91,10 @@ class WorkspacePageRestController {
             );
         }
 
-        $pageId = wp_insert_post($this->requestHelper->buildPagePayload($request, true), true);
+        // Insert with the workspace meta, so save_post hooks never see an unscoped page.
+        $payload = $this->requestHelper->buildPagePayload($request, true);
+        $payload['meta_input'] = [WorkspaceMembershipService::PAGE_WORKSPACE_META_KEY => WorkspaceRegistry::normalizeWorkspaceId($workspaceId)];
+        $pageId = wp_insert_post($payload, true);
         if (is_wp_error($pageId)) {
             return $this->requestHelper->buildErrorResponse(
                 'geweb_ai_search_page_create_failed',

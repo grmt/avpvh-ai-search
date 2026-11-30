@@ -11,6 +11,8 @@ defined('ABSPATH') || exit;
 class WP {
     use WPAjaxTrait;
 
+    public const CONFLICT_NOTICE_TRANSIENT = 'geweb_aisearch_conflict_notice_';
+
     private const OPTION_REWRITE_VERSION = 'geweb_aisearch_rewrite_version';
     private const FRONTEND_AI_REWRITE_SLUG = 'ai-search-workspace';
     private const FRONTEND_AI_REWRITE_VERSION = '2';
@@ -56,6 +58,7 @@ class WP {
 
         StoreSiteBinding::registerHooks();
         GuestRateLimiter::registerHooks();
+        WorkspaceMembershipService::registerHooks();
         AdminSetupChecklist::registerHooks();
 
         add_action('admin_menu', [$this, 'adminMenu']);
@@ -275,18 +278,22 @@ class WP {
             $settingsManager = new AdminSettingsManager();
             $settingsManager->save();
         } catch (OptimisticLockException $e) {
+            // The message stays on the server: the URL only says there is one.
+            set_transient(self::CONFLICT_NOTICE_TRANSIENT . get_current_user_id(), $e->getMessage(), MINUTE_IN_SECONDS);
             $redirectUrl = add_query_arg(
                 [
-                    'geweb_conflict' => $e->getMessage(),
+                    'geweb_conflict' => '1',
                 ],
                 wp_get_referer() ?: admin_url(self::ADMIN_PAGE_PATH)
             );
             wp_safe_redirect($redirectUrl);
             exit;
         } catch (\InvalidArgumentException $e) {
+            // The message stays on the server: the URL only says there is one.
+            set_transient(self::CONFLICT_NOTICE_TRANSIENT . get_current_user_id(), $e->getMessage(), MINUTE_IN_SECONDS);
             $redirectUrl = add_query_arg(
                 [
-                    'geweb_conflict' => $e->getMessage(),
+                    'geweb_conflict' => '1',
                 ],
                 wp_get_referer() ?: admin_url(self::ADMIN_PAGE_PATH)
             );
@@ -346,6 +353,12 @@ class WP {
      * @return void
      */
     public function enqueueAdminScripts(): void {
+        // Index columns, cache viewers and settings are for editors and up;
+        // subscribers on their profile page get no admin action nonces.
+        if (!current_user_can('edit_posts')) {
+            return;
+        }
+
         wp_enqueue_style(
             'geweb-ai-search-admin',
             AVPVH_SRCH_URL . 'assets/css/admin.css',

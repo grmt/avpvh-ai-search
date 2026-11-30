@@ -100,10 +100,16 @@ class XlsxMarkdownExtractor {
      * @throws XlsxMarkdownExtractionException
      */
     private function listArchiveEntries(string $filePath): array {
-        if (class_exists(\ZipArchive::class)) {
-            return $this->listZipArchiveEntries($filePath);
-        }
+        return class_exists(\ZipArchive::class)
+            ? $this->listZipArchiveEntries($filePath)
+            : $this->listPharArchiveEntries($filePath);
+    }
 
+    /**
+     * @return array<int,string>
+     * @throws XlsxMarkdownExtractionException
+     */
+    private function listPharArchiveEntries(string $filePath): array {
         $archive = $this->openPharArchive($filePath);
         $prefix = 'phar://' . wp_normalize_path((string) realpath($filePath)) . '/';
         $entries = [];

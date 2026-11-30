@@ -70,6 +70,7 @@ class GeminiVisionClient {
 
         $model = apply_filters('geweb_aisearch_gemini_ocr_model', $this->defaultOcrModel);
         $model = is_string($model) && trim($model) !== '' ? trim($model) : $this->defaultOcrModel;
+        GeminiModelRules::assertValidModelName($model);
         $url = $this->apiBase . '/models/' . $model . ':generateContent';
         $timeoutSeconds = $this->getDocumentProcessingTimeoutSeconds($mimeType);
 
@@ -184,6 +185,12 @@ class GeminiVisionClient {
         $uploadUrl = $this->extractHeaderValue($startResponse, 'x-goog-upload-url');
         if ($uploadUrl === '') {
             throw new \Exception('Gemini file upload start returned no upload URL.');
+        }
+        // The API key and the file go to this URL: only Google's own upload host.
+        $uploadParts = wp_parse_url($uploadUrl);
+        if (!is_array($uploadParts) || ($uploadParts['scheme'] ?? '') !== 'https'
+            || strtolower((string) ($uploadParts['host'] ?? '')) !== 'generativelanguage.googleapis.com') {
+            throw new \Exception('Gemini file upload start returned an unexpected upload URL.');
         }
 
         $content = file_get_contents($filePath);

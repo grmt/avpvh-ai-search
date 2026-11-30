@@ -70,7 +70,9 @@ For Markdown review and failed-file recovery, see [Reviewing and retrying failed
 
 An optional `GEWEB_AISEARCH_ENCRYPTION_KEY` constant in `wp-config.php`, or an environment variable with the same name, supplies the base64-encoded 32-byte encryption key. The constant takes precedence. For an existing installation, copy the current `geweb_aisearch_encryption_key` option value into that configuration, verify the saved credentials still work, then remove the database key option. A different key requires re-entering all saved credentials, including workspace keys. Keep the configured key available for uninstall cleanup.
 
-Guest conversations expire after seven days without an update. Guest requests share a site budget of 10,000 requests per day and an IP budget of 120 requests per minute. AI chats additionally allow 100 per site per day, 20 per IP per day, and five per IP per minute. These limits apply when guest access is enabled. Scheduled cleanup removes expired records and legacy guest storage.
+Guest conversations expire after seven days without an update. Guest requests need a valid nonce and are limited per IP first (120 per minute, 1,000 per day), then per site (10,000 per day). AI chats additionally allow five per IP per minute, 20 per IP per day and 100 per site per day. These limits apply when guest access is enabled. Signed-in users other than administrators may start five AI chats per minute and 60 per hour. Scheduled cleanup removes expired records and legacy guest storage.
+
+The chat archive reads the Meilisearch URL from a `GEWEB_MEILISEARCH_URL` constant or environment variable, falling back to the `fav_settings` / `meili_search_url` options; it must be a plain `http(s)` URL. Searches need a `meili_search_key` option with a search-only key: the master key is used for indexing only.
 
 Behind a reverse proxy, configure the web server to restore the client IP in `REMOTE_ADDR` using only explicitly trusted proxy addresses. Otherwise guests share the proxy's per-IP budget. The plugin does not trust client-supplied forwarding headers.
 

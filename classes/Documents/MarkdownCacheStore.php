@@ -137,7 +137,8 @@ class MarkdownCacheStore {
     public static function deleteAllMarkdown(): void {
         self::init();
         global $wpdb;
-        $wpdb->query($wpdb->prepare('DELETE FROM %i', self::$table));
+        // Only this group's cache: other groups keep theirs.
+        $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE owner_key = %s', self::$table, UserScope::getCurrentGroupScopeKey()));
     }
 
     /**

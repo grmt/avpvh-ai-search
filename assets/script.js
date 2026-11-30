@@ -3698,12 +3698,20 @@ return;
 		},
 
 		readStoredChatState() {
-			if (!globalThis.localStorage) {
+			// Chats and their sources live for the browser session only; drop what
+			// older versions kept in localStorage.
+			try {
+				globalThis.localStorage?.removeItem(this.getStoredChatStateKey());
+			} catch (error) {
+				// eslint-disable-next-line no-console
+				console.debug('Removing legacy chat state failed.', error);
+			}
+			if (!globalThis.sessionStorage) {
 				return null;
 			}
 
 			try {
-				const rawValue = globalThis.localStorage.getItem(this.getStoredChatStateKey());
+				const rawValue = globalThis.sessionStorage.getItem(this.getStoredChatStateKey());
 				if (!rawValue) {
 					return null;
 				}
@@ -3718,7 +3726,7 @@ return;
 		},
 
 		syncStoredChatState() {
-			if (!globalThis.localStorage) {
+			if (!globalThis.sessionStorage) {
 				return;
 			}
 
@@ -3732,13 +3740,13 @@ return;
 			};
 
 			try {
-				globalThis.localStorage.setItem(this.getStoredChatStateKey(), JSON.stringify(state));
+				globalThis.sessionStorage.setItem(this.getStoredChatStateKey(), JSON.stringify(state));
 			} catch (error) {
 				const isQuotaError = error instanceof DOMException
 					&& (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED');
 				if (isQuotaError) {
 					try {
-						globalThis.localStorage.setItem(this.getStoredChatStateKey(), JSON.stringify({ ...state, conversationArchive: [] }));
+						globalThis.sessionStorage.setItem(this.getStoredChatStateKey(), JSON.stringify({ ...state, conversationArchive: [] }));
 					} catch (retryError) {
 						// eslint-disable-next-line no-console
 						console.debug('Saving stored chat state failed even after trimming archive.', retryError);

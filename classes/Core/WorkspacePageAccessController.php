@@ -4,6 +4,12 @@ namespace Geweb\AISearch;
 defined('ABSPATH') || exit;
 
 class WorkspacePageAccessController {
+    private const PAGE_META_CAPS = [
+        'edit_page' => 'edit_post',
+        'delete_page' => 'delete_post',
+        'read_page' => 'read_post',
+    ];
+
     private WorkspaceMembershipService $membershipService;
 
     public function __construct(?WorkspaceMembershipService $membershipService = null) {
@@ -18,6 +24,8 @@ class WorkspacePageAccessController {
      * @return array<int,string>
      */
     public function filterPageCapabilities(array $caps, string $cap, int $userId, array $args): array {
+        // WordPress checks pages with the *_page meta caps (REST, editor, list tables).
+        $cap = self::PAGE_META_CAPS[$cap] ?? $cap;
         if ($this->shouldBypassCapabilityFilter($cap, $userId, $args)) {
             return $caps;
         }

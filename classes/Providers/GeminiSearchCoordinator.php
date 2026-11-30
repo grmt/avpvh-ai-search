@@ -193,6 +193,7 @@ class GeminiSearchCoordinator {
      */
     private function executeSearchRequest(string $model, array $body, int $timeoutSeconds, int $maxAttempts, int $overallAttemptBase, int $overallAttemptMax): array {
         if ($this->supportsThoughtSummaries($model) && function_exists('curl_init')) {
+            GeminiModelRules::assertValidModelName($model);
             $url = $this->apiBase . '/models/' . $model . ':streamGenerateContent?alt=sse';
             try {
                 return $this->makeStreamingRequest($url, $body, $timeoutSeconds, $maxAttempts, $overallAttemptBase, $overallAttemptMax);
@@ -210,6 +211,7 @@ class GeminiSearchCoordinator {
             }
         }
 
+        GeminiModelRules::assertValidModelName($model);
         $url = $this->apiBase . '/models/' . $model . ':generateContent';
         return $this->makeRequest($url, $body, 'POST', $timeoutSeconds, $maxAttempts, $overallAttemptBase, $overallAttemptMax);
     }

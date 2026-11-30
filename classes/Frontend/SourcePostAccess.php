@@ -15,7 +15,8 @@ class SourcePostAccess {
             return false;
         }
         $post = get_post($postId);
-        if (!$post instanceof \WP_Post || !self::hasPublicStatus($post) || $post->post_password !== '') {
+        if (!$post instanceof \WP_Post || !self::hasPublicStatus($post) || $post->post_password !== ''
+            || !is_post_type_viewable($post->post_type)) {
             return false;
         }
 

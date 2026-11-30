@@ -100,6 +100,8 @@ class GeminiStoreClient {
             return;
         }
 
+        self::assertValidStoreName($storeName);
+        StoreSiteBinding::assertWritable($storeName);
         $this->deleteStoreByName($storeName);
 
         if ($storeName === $this->readStoreData()) {

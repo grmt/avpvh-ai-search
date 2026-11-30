@@ -43,7 +43,8 @@
 
 			const phrase = String(matchPhrase || '').trim();
 			const parsed = safeParseUrl(normalizedUrl);
-			if (!parsed) {
+			// Only web links open: never javascript:, data: or other schemes from cached references.
+			if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
 				return null;
 			}
 
@@ -2966,7 +2967,7 @@
 			}
 
 			const normalized = safeParseUrl(candidate, siteUrl);
-			if (!normalized) {
+			if (!normalized || !['http:', 'https:'].includes(normalized.protocol)) {
 				return '';
 			}
 

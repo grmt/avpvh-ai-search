@@ -16,6 +16,10 @@ if (!function_exists('wp_insert_post')) {
         return $id;
     }
 }
+if (!function_exists('get_the_ID')) { function get_the_ID() { return $GLOBALS['security_the_id'] ?? 0; } }
+if (!function_exists('in_the_loop')) { function in_the_loop(): bool { return true; } }
+if (!function_exists('wp_nonce_url')) { function wp_nonce_url(string $url, $action = -1): string { return $url . '&_wpnonce=test'; } }
+if (!function_exists('sanitize_file_name')) { function sanitize_file_name(string $name): string { return (string) preg_replace('/[^A-Za-z0-9._-]+/', '-', $name); } }
 if (!function_exists('wp_tempnam')) { function wp_tempnam(string $name = ''): string { return (string) tempnam(sys_get_temp_dir(), 'docx'); } }
 if (!function_exists('wp_delete_file')) { function wp_delete_file(string $file): void { @unlink($file); } }
 if (!function_exists('esc_html__')) { function esc_html__(string $text, string $domain = 'default'): string { return htmlspecialchars($text); } }
@@ -199,5 +203,75 @@ final class ChatLettersTest extends TestCase {
         preg_match("/text\\/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n(.+?)\r\n--/s", $eml, $part);
         self::assertStringContainsString("Referenties:\n[1] Verzoek", base64_decode(str_replace("\r\n", '', $part[1])));
         $GLOBALS['security_locale'] = 'en_US';
+    }
+
+    private function createLetterPage(): int {
+        $GLOBALS['security_post_meta'][950] = [ChatLetterComposer::META_LETTER => [
+            'instruction' => 'Brief',
+            'markdown' => "# Brief\n\nTekst [1].",
+            'references' => [['title' => 'Verzoek', 'url' => self::SOURCE_URL, 'text' => 'Passage']],
+        ]];
+        return 950;
+    }
+
+    public function testLetterPageOffersDownloadsToSignedInReaders(): void {
+        $pageId = $this->createLetterPage();
+        $eml = ChatLetterController::buildDownload($pageId, 'eml');
+        self::assertSame('message/rfc822', $eml['type']);
+        self::assertSame('Page-950.eml', $eml['name']);
+        self::assertStringStartsWith('X-Unsent: 1', $eml['contents']);
+        $docx = ChatLetterController::buildDownload($pageId, 'docx');
+        self::assertStringStartsWith('PK', $docx['contents']);
+        self::assertNull(ChatLetterController::buildDownload($pageId, 'pdf'));
+        self::assertNull(ChatLetterController::buildDownload(951, 'eml'));
+
+        $GLOBALS['security_the_id'] = $pageId;
+        $html = (new ChatLetterController())->appendLetterActions('<p>Letter</p>');
+        self::assertStringContainsString('format=eml', $html);
+        self::assertStringContainsString('format=docx', $html);
+        self::assertStringContainsString('window.print()', $html);
+        self::assertStringEndsWith('<p>Letter</p>', $html);
+        $GLOBALS['security_the_id'] = 951;
+        self::assertSame('<p>Other</p>', (new ChatLetterController())->appendLetterActions('<p>Other</p>'));
+
+        $GLOBALS['security_user'] = 0;
+        self::assertNull(ChatLetterController::buildDownload($pageId, 'eml'));
+        $GLOBALS['security_the_id'] = 0;
+    }
+
+    private function callJson(callable $call): array {
+        try {
+            $call();
+        } catch (RuntimeException $done) {
+            return ['status' => $done->getCode(), 'success' => $done->getMessage() === 'JSON success', 'data' => $GLOBALS['security_json'] ?? null];
+        }
+        self::fail('Expected a JSON response.');
+    }
+
+    public function testCreateLetterEndpoint(): void {
+        (new ConversationManager())->saveFrontendConversation('own-chat', [
+            ['role' => 'user', 'content' => 'Vraag'],
+            self::answer('Antwoord', 'Verzoek', 'Passage'),
+        ]);
+        $_POST = ['instruction' => 'Schrijf een brief', 'workspace_id' => 'board', 'chats' => [['owner_id' => '0', 'conversation_id' => 'own-chat']]];
+
+        $denied = $this->callJson([new ChatLetterController(static fn(string $prompt): string => 'x'), 'ajaxCreateLetter']);
+        self::assertSame(403, $denied['status']);
+
+        update_option('geweb_aisearch_share_gemini_config_with_frontend', '1');
+        $created = $this->callJson([new ChatLetterController(static fn(string $prompt): string => "# Brief\n\nTekst [1]."), 'ajaxCreateLetter']);
+        self::assertTrue($created['success']);
+        self::assertMatchesRegularExpression('/^https:\/\/example\.test\/\?p=\d+$/', $created['data']['url']);
+
+        $failed = $this->callJson([new ChatLetterController(static function (string $prompt): string {
+            throw new RuntimeException('upstream detail');
+        }), 'ajaxCreateLetter']);
+        self::assertSame(400, $failed['status']);
+        self::assertSame('The letter could not be written. Please try again.', $GLOBALS['security_json_error']['message']);
+
+        $_POST['workspace_id'] = 'press';
+        $refused = $this->callJson([new ChatLetterController(static fn(string $prompt): string => 'x'), 'ajaxCreateLetter']);
+        self::assertSame(400, $refused['status']);
+        $_POST = [];
     }
 }

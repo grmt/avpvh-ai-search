@@ -10,6 +10,7 @@ defined('ABSPATH') || exit;
  */
 class LetterEmailBuilder {
     private const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+    private const BASE64_ENCODING = 'Content-Transfer-Encoding: base64';
 
     /**
      * @param array<int,array{title:string,url:string,text:string}> $references
@@ -35,12 +36,12 @@ class LetterEmailBuilder {
             '',
             '--' . $alternative,
             'Content-Type: text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
+            self::BASE64_ENCODING,
             '',
             chunk_split(base64_encode($text)),
             '--' . $alternative,
             'Content-Type: text/html; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
+            self::BASE64_ENCODING,
             '',
             chunk_split(base64_encode($html)),
             '--' . $alternative . '--',
@@ -49,7 +50,7 @@ class LetterEmailBuilder {
             $name = self::encodeFileName(basename($attachment['path']));
             $lines[] = '--' . $mixed;
             $lines[] = 'Content-Type: ' . $attachment['mime'] . '; name="' . $name . '"';
-            $lines[] = 'Content-Transfer-Encoding: base64';
+            $lines[] = self::BASE64_ENCODING;
             $lines[] = 'Content-Disposition: attachment; filename="' . $name . '"';
             $lines[] = '';
             $lines[] = chunk_split(base64_encode((string) file_get_contents($attachment['path'])));

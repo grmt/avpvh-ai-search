@@ -10,6 +10,20 @@ defined('ABSPATH') || exit;
 class ChatLetterController {
     private const DOWNLOAD_ACTION = 'geweb_letter_download';
 
+    /** @var callable(string):string */
+    private $generate;
+
+    /** @param (callable(string):string)|null $generate Writes the letter for a prompt; defaults to the AI provider. */
+    public function __construct(?callable $generate = null) {
+        $this->generate = $generate ?? static function (string $prompt): string {
+            $provider = ProviderFactory::make();
+            if (!method_exists($provider, 'generateText')) {
+                throw new LetterException('The AI provider cannot write letters.');
+            }
+            return $provider->generateText($prompt);
+        };
+    }
+
     public function registerHooks(): void {
         GuestAccess::registerFrontendAjax('geweb_create_chat_letter', [$this, 'ajaxCreateLetter']);
         add_action('admin_post_' . self::DOWNLOAD_ACTION, [$this, 'handleDownload']);
@@ -35,13 +49,7 @@ class ChatLetterController {
                 PromptSupport::normalizePromptInput($_POST['instruction'] ?? ''),
                 self::readChatRefs(),
                 sanitize_key(wp_unslash((string) ($_POST['workspace_id'] ?? ''))),
-                static function (string $prompt): string {
-                    $provider = ProviderFactory::make();
-                    if (!method_exists($provider, 'generateText')) {
-                        throw new \RuntimeException('The AI provider cannot write letters.');
-                    }
-                    return $provider->generateText($prompt);
-                }
+                $this->generate
             );
         } catch (\Exception $error) {
             GuestRateLimiter::releaseChatSlot($userId);
@@ -79,25 +87,40 @@ class ChatLetterController {
         $pageId = isset($_GET['page_id']) ? absint(wp_unslash($_GET['page_id'])) : 0;
         $format = isset($_GET['format']) ? sanitize_key(wp_unslash($_GET['format'])) : '';
         check_admin_referer(self::DOWNLOAD_ACTION . '_' . $pageId);
-        $letter = self::getLetter($pageId);
-        if ($letter === null || !is_user_logged_in() || !(new WorkspacePageVisibility())->currentUserCanView($pageId)
-            || !in_array($format, ['eml', 'docx'], true)) {
+        $download = self::buildDownload($pageId, $format);
+        if ($download === null) {
             wp_die(esc_html__('This letter is not available.', 'avpvh-ai-search'), '', ['response' => 404]);
         }
 
-        $title = get_the_title($pageId);
-        $fileName = sanitize_file_name($title !== '' ? $title : 'letter') . '.' . $format;
-        $contents = $format === 'eml'
-            ? LetterEmailBuilder::build($title, $letter['markdown'], $letter['references'])
-            : (new LetterDocxBuilder())->build($title, $letter['markdown'], $letter['references']);
-
         nocache_headers();
-        header('Content-Type: ' . ($format === 'eml' ? 'message/rfc822' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'));
-        header('Content-Disposition: attachment; filename="' . $fileName . '"');
-        header('Content-Length: ' . strlen($contents));
+        header('Content-Type: ' . $download['type']);
+        header('Content-Disposition: attachment; filename="' . $download['name'] . '"');
+        header('Content-Length: ' . strlen($download['contents']));
         // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- binary file download
-        echo $contents;
+        echo $download['contents'];
         exit;
+    }
+
+    /**
+     * The file for a letter page the current user may read, or null.
+     *
+     * @return array{name:string,type:string,contents:string}|null
+     */
+    public static function buildDownload(int $pageId, string $format): ?array {
+        $letter = self::getLetter($pageId);
+        if ($letter === null || !is_user_logged_in() || !(new WorkspacePageVisibility())->currentUserCanView($pageId)
+            || !in_array($format, ['eml', 'docx'], true)) {
+            return null;
+        }
+
+        $title = get_the_title($pageId);
+        return [
+            'name' => sanitize_file_name($title !== '' ? $title : 'letter') . '.' . $format,
+            'type' => $format === 'eml' ? 'message/rfc822' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'contents' => $format === 'eml'
+                ? LetterEmailBuilder::build($title, $letter['markdown'], $letter['references'])
+                : (new LetterDocxBuilder())->build($title, $letter['markdown'], $letter['references']),
+        ];
     }
 
     /** Buttons above a letter page: e-mail with attachments, Word, PDF (print). */

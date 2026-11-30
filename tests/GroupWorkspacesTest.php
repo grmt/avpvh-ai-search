@@ -23,7 +23,6 @@ if (!class_exists('WP_Comment_Query')) {
     }
 }
 if (!function_exists('get_queried_object_id')) { function get_queried_object_id(): int { return $GLOBALS['security_queried'] ?? 0; } }
-if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return ($GLOBALS['security_queried'] ?? 0) > 0; } }
 if (!function_exists('status_header')) { function status_header(int $code): void { $GLOBALS['security_status'] = $code; } }
 if (!function_exists('nocache_headers')) { function nocache_headers(): void {} }
 if (!function_exists('update_user_meta')) { function update_user_meta(int $id, string $key, $value): void { $GLOBALS['security_user_meta'][$id][$key] = $value; } }

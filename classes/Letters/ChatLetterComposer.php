@@ -43,7 +43,7 @@ class ChatLetterComposer {
         $references = (new LetterReferenceCollector(self::documentUrls()))->collect($conversations);
         $markdown = trim($generate(self::buildPrompt($instruction, $conversations, $references)));
         if ($markdown === '') {
-            throw new \RuntimeException('The AI returned no text. Please try again.');
+            throw new LetterException('The AI returned no text. Please try again.');
         }
 
         $blocks = LetterMarkdown::parse($markdown);
@@ -63,7 +63,7 @@ class ChatLetterComposer {
             ],
         ], true);
         if (is_wp_error($pageId)) {
-            throw new \RuntimeException('The letter page could not be created.');
+            throw new LetterException('The letter page could not be created.');
         }
 
         return ['page_id' => (int) $pageId, 'url' => (string) get_permalink((int) $pageId)];

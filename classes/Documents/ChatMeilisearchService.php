@@ -1,6 +1,10 @@
 <?php
 namespace Geweb\AISearch;
 
+// Exception messages here are plain text for logs and JSON responses; they are
+// escaped where they are shown (esc_html in PHP, .text() in JS), not at the throw.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 defined('ABSPATH') || exit;
 
 final class ChatMeilisearchService {
@@ -87,6 +91,8 @@ final class ChatMeilisearchService {
         $arguments = [
             'method' => $method,
             'timeout' => 180,
+            // A redirect would resend the bearer key to another host.
+            'redirection' => 0,
             'headers' => ['Authorization' => 'Bearer ' . $key, 'Content-Type' => 'application/json'],
         ];
         if ($payload !== null) {
@@ -108,18 +114,38 @@ final class ChatMeilisearchService {
     }
 
     private function getUrl(): string {
-        $settings = get_option('fav_settings', []);
-        $url = is_array($settings) ? (string) ($settings['meili_url'] ?? '') : '';
-        $url = $url !== '' ? $url : (string) get_option('meili_search_url', '');
+        // A constant or environment variable wins over the database options, so
+        // the URL that receives the bearer keys can be pinned outside WordPress.
+        $url = defined('GEWEB_MEILISEARCH_URL') ? (string) constant('GEWEB_MEILISEARCH_URL') : (string) getenv('GEWEB_MEILISEARCH_URL');
+        if ($url === '') {
+            $settings = get_option('fav_settings', []);
+            $url = is_array($settings) ? (string) ($settings['meili_url'] ?? '') : '';
+            $url = $url !== '' ? $url : (string) get_option('meili_search_url', '');
+        }
         if ($url === '') {
             throw new \RuntimeException('Meilisearch URL is not configured.');
         }
-        return untrailingslashit($url);
+        return self::validateUrl($url);
+    }
+
+    /** Only a plain http(s) base URL: no credentials, query or fragment. */
+    public static function validateUrl(string $url): string {
+        $parts = wp_parse_url(trim($url));
+        $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
+        if (!in_array($scheme, ['http', 'https'], true) || empty($parts['host'])
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+            throw new \UnexpectedValueException('Meilisearch URL must be a plain http(s) URL.');
+        }
+        return untrailingslashit(trim($url));
     }
 
     private function getSearchKey(): string {
+        // Never fall back to the master key for searches.
         $key = (string) get_option('meili_search_key', '');
-        return $key !== '' ? $key : $this->getAdminKey();
+        if ($key === '') {
+            throw new \UnexpectedValueException('Meilisearch search key is not configured.');
+        }
+        return $key;
     }
 
     private function getAdminKey(): string {

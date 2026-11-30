@@ -169,31 +169,19 @@ trait SimpleFileListSupportHelpersTrait {
      * @return array{file_path:string,file_url:string}|null
      */
     private function validateResolvedCandidate(string $candidate, string $baseDir, string $baseUrl): ?array {
-        if ($candidate === '' || !is_file($candidate) || !is_readable($candidate)) {
+        // Only regular files inside uploads: no symlinks, dot or private paths,
+        // and nothing elsewhere under ABSPATH.
+        $realPath = $candidate !== '' ? ReferencedAttachmentResolver::resolveSafeUploadFile($candidate) : null;
+        $realBase = realpath($baseDir);
+        if ($realPath === null || $realBase === false || !is_readable($realPath)) {
             return null;
         }
 
-        $uploadsPrefix = trailingslashit($baseDir);
-        if (strpos($candidate, $uploadsPrefix) === 0) {
-            $relativePath = ltrim(substr($candidate, strlen($baseDir)), '/');
-            return [
-                'file_path' => $candidate,
-                'file_url' => trailingslashit($baseUrl) . str_replace('%2F', '/', rawurlencode($relativePath)),
-            ];
-        }
-
-        if (defined('ABSPATH') && ABSPATH !== '') {
-            $rootPrefix = trailingslashit(wp_normalize_path((string) ABSPATH));
-            if (strpos($candidate, $rootPrefix) === 0) {
-                $relativeToRoot = ltrim(substr($candidate, strlen($rootPrefix)), '/');
-                return [
-                    'file_path' => $candidate,
-                    'file_url' => home_url('/' . str_replace('%2F', '/', rawurlencode($relativeToRoot))),
-                ];
-            }
-        }
-
-        return null;
+        $relativePath = ltrim(wp_normalize_path(substr($realPath, strlen($realBase))), '/');
+        return [
+            'file_path' => wp_normalize_path($realPath),
+            'file_url' => trailingslashit($baseUrl) . str_replace('%2F', '/', rawurlencode($relativePath)),
+        ];
     }
 
     public function findFileInUploadsByBasename(string $baseName, string $baseDir): ?string {
@@ -218,7 +206,13 @@ trait SimpleFileListSupportHelpersTrait {
         }
         try {
             $index = [];
-            $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($baseDir, \FilesystemIterator::SKIP_DOTS));
+            $directory = new \RecursiveDirectoryIterator($baseDir, \FilesystemIterator::SKIP_DOTS);
+            $filter = new \RecursiveCallbackFilterIterator($directory, static function (\SplFileInfo $fileInfo): bool {
+                // Skip symlinks, dot entries and the private uploads directory.
+                $name = $fileInfo->getFilename();
+                return !$fileInfo->isLink() && $name[0] !== '.' && strtolower($name) !== 'private';
+            });
+            $iterator = new \RecursiveIteratorIterator($filter);
             foreach ($iterator as $fileInfo) {
                 if ($fileInfo instanceof \SplFileInfo && $fileInfo->isFile()) {
                     $index[$fileInfo->getBasename()][] = wp_normalize_path($fileInfo->getPathname());
@@ -282,6 +276,10 @@ trait SimpleFileListSupportHelpersTrait {
     private function collectReferenceForExpansion(array $reference, array &$expanded, array &$directories): void {
         $filePath = isset($reference['file_path']) ? (string) $reference['file_path'] : '';
         $fileUrl = isset($reference['file_url']) ? (string) $reference['file_url'] : '';
+        if (!empty($reference['broken_reference']) && $fileUrl !== '') {
+            $expanded['broken:' . $fileUrl] = $reference;
+            return;
+        }
         if ($filePath === '' || $fileUrl === '' || !is_readable($filePath)) {
             return;
         }
@@ -330,7 +328,7 @@ trait SimpleFileListSupportHelpersTrait {
             return;
         }
         $optionName = isset($row['option_name']) ? (string) $row['option_name'] : 'unknown-option';
-        $value = maybe_unserialize($row['option_value']);
+        $value = SimpleFileListSupport::safeUnserialize($row['option_value']);
         if (!is_array($value)) {
             error_log('geweb-ai-search: File List option ' . $optionName . ' did not unserialize to an array.');
             return;
@@ -357,7 +355,7 @@ trait SimpleFileListSupportHelpersTrait {
             return;
         }
         $optionName = (string) $row['option_name'];
-        $value = maybe_unserialize($row['option_value']);
+        $value = SimpleFileListSupport::safeUnserialize($row['option_value']);
         if (!is_array($value)) {
             return;
         }
@@ -450,12 +448,13 @@ trait SimpleFileListSupportHelpersTrait {
         try {
             $iterator = new \DirectoryIterator($directory);
             foreach ($iterator as $fileInfo) {
-                if (!$fileInfo instanceof \SplFileInfo || !$fileInfo->isFile()) {
+                if (!$fileInfo instanceof \SplFileInfo || !$fileInfo->isFile() || $fileInfo->isLink()) {
                     continue;
                 }
 
                 $filePath = wp_normalize_path($fileInfo->getPathname());
-                if ($filePath !== '' && is_readable($filePath) && $this->isSupportedSimpleFileListFile($filePath)) {
+                if ($filePath !== '' && ReferencedAttachmentResolver::resolveSafeUploadFile($filePath) !== null
+                    && is_readable($filePath) && $this->isSupportedSimpleFileListFile($filePath)) {
                     $files[] = $filePath;
                 }
             }
@@ -503,11 +502,11 @@ trait SimpleFileListSupportHelpersTrait {
         }
 
         global $wpdb;
-        return array_values(array_unique(array_filter(array_merge(
-            $wpdb->get_col($wpdb->prepare(self::SQL_SHOW_TABLES_LIKE, $wpdb->esc_like($wpdb->prefix . 'eeSFL') . '%')),
-            $wpdb->get_col($wpdb->prepare(self::SQL_SHOW_TABLES_LIKE, $wpdb->esc_like($wpdb->prefix . 'simple_file_list') . '%')),
-            $wpdb->get_col($wpdb->prepare(self::SQL_SHOW_TABLES_LIKE, $wpdb->esc_like($wpdb->prefix . 'eesfl') . '%'))
-        ))));
+        $tables = [];
+        foreach (['eeSFL', 'simple_file_list', 'eesfl'] as $tablePrefix) {
+            $tables = array_merge($tables, $wpdb->get_col($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($wpdb->prefix . $tablePrefix) . '%')));
+        }
+        return array_values(array_unique(array_filter($tables)));
     }
 
     /**
@@ -520,7 +519,7 @@ trait SimpleFileListSupportHelpersTrait {
             return;
         }
         $optionName = isset($row['option_name']) ? (string) $row['option_name'] : 'unknown-option';
-        $value = maybe_unserialize($row['option_value']);
+        $value = SimpleFileListSupport::safeUnserialize($row['option_value']);
         if (!is_array($value)) {
             error_log('geweb-ai-search: File List option ' . $optionName . ' did not unserialize to an array.');
             return;

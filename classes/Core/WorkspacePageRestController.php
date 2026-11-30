@@ -91,7 +91,10 @@ class WorkspacePageRestController {
             );
         }
 
-        $pageId = wp_insert_post($this->requestHelper->buildPagePayload($request, true), true);
+        // Insert with the workspace meta, so save_post hooks never see an unscoped page.
+        $payload = $this->requestHelper->buildPagePayload($request, true);
+        $payload['meta_input'] = [WorkspaceMembershipService::PAGE_WORKSPACE_META_KEY => WorkspaceRegistry::normalizeWorkspaceId($workspaceId)];
+        $pageId = wp_insert_post($payload, true);
         if (is_wp_error($pageId)) {
             return $this->requestHelper->buildErrorResponse(
                 'geweb_ai_search_page_create_failed',
@@ -107,7 +110,8 @@ class WorkspacePageRestController {
     public function updatePage(WP_REST_Request $request): WP_REST_Response {
         $pageId = (int) $request->get_param('id');
         $parentPageId = (int) $request->get_param('parent');
-        if (!$this->accessController->canAssignParentPage(get_current_user_id(), $parentPageId)) {
+        if (!$this->accessController->canAssignParentPage(get_current_user_id(), $parentPageId)
+            || ($parentPageId > 0 && $this->accessController->getPageWorkspaceId($parentPageId) !== $this->accessController->getPageWorkspaceId($pageId))) {
             return $this->requestHelper->buildErrorResponse(
                 'geweb_ai_search_invalid_parent',
                 __('The selected parent page is outside your workspace.', 'avpvh-ai-search'),
@@ -126,7 +130,6 @@ class WorkspacePageRestController {
             );
         }
 
-        $this->accessController->assignCurrentUserWorkspaceToPage($pageId);
         return new WP_REST_Response($this->requestHelper->buildPageResponse($pageId, $this->accessController), 200);
     }
 

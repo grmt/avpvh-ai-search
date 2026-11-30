@@ -124,7 +124,7 @@ class ReferencedDocumentListTable extends \WP_List_Table {
      * @return string
      */
     protected function column_default($item, $column_name): string {
-        return isset($item[$column_name]) ? (string) $item[$column_name] : '—';
+        return isset($item[$column_name]) ? esc_html((string) $item[$column_name]) : '—';
     }
 
     /**

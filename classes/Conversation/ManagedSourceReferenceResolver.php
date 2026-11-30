@@ -22,6 +22,9 @@ class ManagedSourceReferenceResolver {
         $sizeBytes = 0;
 
         $postId = $this->extractPostIdFromManagedUrl($normalizedUrl);
+        if ($postId > 0 && !SourcePostAccess::currentUserCanRead($postId)) {
+            return [];
+        }
         if ($postId > 0) {
             $postDetails = $this->resolveManagedSourcePostDetails($postId, $canonicalUrl, $title, $label);
             $canonicalUrl = $postDetails['url'];

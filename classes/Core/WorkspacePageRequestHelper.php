@@ -76,15 +76,17 @@ class WorkspacePageRequestHelper {
     }
 
     /**
-     * @param string $value
+     * @param mixed $value
      */
-    public function validatePageStatus(string $value): bool {
-        $status = sanitize_key((string) $value);
-        if ($status === '') {
-            return true;
+    public function validatePageStatus($value): bool {
+        if ($value !== null && !is_string($value)) {
+            return false;
         }
-
-        return in_array($status, ['draft', 'pending', 'private', 'publish'], true);
+        $status = sanitize_key((string) $value);
+        $needsPublishCapability = in_array($status, ['publish', 'private'], true);
+        return $status === ''
+            || (in_array($status, ['draft', 'pending', 'private', 'publish'], true)
+                && (!$needsPublishCapability || current_user_can('publish_pages')));
     }
 
     public function resolveRequestedWorkspaceId(WP_REST_Request $request): string {

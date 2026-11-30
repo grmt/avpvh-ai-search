@@ -1,6 +1,10 @@
 <?php
 namespace Geweb\AISearch;
 
+// Exception messages here are plain text for logs and JSON responses; they are
+// escaped where they are shown (esc_html in PHP, .text() in JS), not at the throw.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 defined('ABSPATH') || exit;
 
 class ReferencedDocumentGeminiUploadService {
@@ -104,10 +108,25 @@ class ReferencedDocumentGeminiUploadService {
             throw new ReferencedDocumentException('Could not create a temporary Markdown file.');
         }
 
+        // tempnam() reserves a unique name; the upload needs a .md extension, so
+        // write next to it and drop the empty reservation file.
+        // 'x' fails if the name already exists (no pre-planted file or symlink),
+        // and the file is readable by the web server user only.
         $markdownPath = $tempPath . '.md';
-        @rename($tempPath, $markdownPath);
-        if (file_put_contents($markdownPath, $markdown) === false) {
-            @unlink($markdownPath);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- exclusive create needs fopen
+        $handle = @fopen($markdownPath, 'xb');
+        wp_delete_file($tempPath);
+        if ($handle === false) {
+            throw new ReferencedDocumentException('Could not create a temporary Markdown file.');
+        }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- private temp file, not a site file
+        chmod($markdownPath, 0600);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+        $written = fwrite($handle, $markdown);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+        fclose($handle);
+        if ($written !== strlen($markdown)) {
+            wp_delete_file($markdownPath);
             throw new ReferencedDocumentException('Could not write converted Markdown.');
         }
 
@@ -116,7 +135,7 @@ class ReferencedDocumentGeminiUploadService {
 
     private function deleteTemporaryMarkdownFile(string $markdownPath): void {
         if ($markdownPath !== '' && file_exists($markdownPath)) {
-            @unlink($markdownPath);
+            wp_delete_file($markdownPath);
         }
     }
 

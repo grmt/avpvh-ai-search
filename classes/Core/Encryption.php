@@ -40,7 +40,7 @@ class Encryption {
         }
 
         $decoded = base64_decode($encrypted, true);
-        if ($decoded === false || strlen($decoded) < SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
+        if ($decoded === false || strlen($decoded) < SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES) {
             return '';
         }
 
@@ -57,12 +57,40 @@ class Encryption {
      * @return string Binary encryption key
      */
     private static function getHashKey(): string {
+        $configured = defined('GEWEB_AISEARCH_ENCRYPTION_KEY')
+            ? constant('GEWEB_AISEARCH_ENCRYPTION_KEY')
+            : getenv('GEWEB_AISEARCH_ENCRYPTION_KEY');
+        if ($configured !== false && $configured !== '') {
+            return self::decodeKey((string) $configured);
+        }
+
         $key = get_option(self::OPTION_KEY);
         if (!$key) {
-            $key = base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES));
-            update_option(self::OPTION_KEY, $key, false);
+            // add_option() fails when a parallel request created the key first:
+            // then use that one, so no secret is encrypted with a lost key.
+            $generated = base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES));
+            if (!add_option(self::OPTION_KEY, $generated, '', false)) {
+                wp_cache_delete(self::OPTION_KEY, 'options');
+                $existing = (string) get_option(self::OPTION_KEY, '');
+                if ($existing !== '') {
+                    $generated = $existing;
+                } else {
+                    // An empty stored value is no key: replace it.
+                    update_option(self::OPTION_KEY, $generated, false);
+                }
+            }
+            $key = $generated;
         }
-        return base64_decode($key);
+        return self::decodeKey((string) $key);
+    }
+
+    private static function decodeKey(string $encoded): string {
+        $key = base64_decode($encoded, true);
+        if ($key === false || strlen($key) !== SODIUM_CRYPTO_SECRETBOX_KEYBYTES) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain text configuration error, escaped by its caller.
+            throw new \UnexpectedValueException('GEWEB_AISEARCH_ENCRYPTION_KEY must be a base64-encoded 32-byte key.');
+        }
+        return $key;
     }
 
     /**

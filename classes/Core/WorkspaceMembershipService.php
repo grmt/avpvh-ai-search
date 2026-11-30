@@ -13,6 +13,25 @@ class WorkspaceMembershipService {
 
     private WorkspaceMembershipNormalizer $membershipNormalizer;
 
+    /**
+     * Page workspace meta decides who may see and edit the page: hide it from the
+     * Custom Fields box, XML-RPC and REST, and let only administrators change it
+     * through the meta capability checks. The plugin itself writes it directly.
+     */
+    public static function registerHooks(): void {
+        add_filter('is_protected_meta', [self::class, 'filterProtectedMeta'], 10, 3);
+        add_filter('auth_post_meta_' . self::PAGE_WORKSPACE_META_KEY, [self::class, 'authorizeWorkspaceMetaChange'], 10, 4);
+    }
+
+    public static function filterProtectedMeta(bool $protected, string $metaKey, string $metaType = ''): bool {
+        return $protected || ($metaKey === self::PAGE_WORKSPACE_META_KEY && $metaType === 'post');
+    }
+
+    /** @param mixed $allowed */
+    public static function authorizeWorkspaceMetaChange($allowed, string $metaKey, int $postId, int $userId): bool { // NOSONAR - WordPress passes all four filter arguments; only the user decides
+        return $userId > 0 && user_can($userId, 'manage_options');
+    }
+
     public function __construct(?WorkspaceMembershipNormalizer $membershipNormalizer = null) {
         $this->membershipNormalizer = $membershipNormalizer instanceof WorkspaceMembershipNormalizer
             ? $membershipNormalizer

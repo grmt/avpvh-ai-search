@@ -1,6 +1,12 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+
 require_once __DIR__ . '/split-skype-chats.php';
 
 function geweb_chat_assert(bool $condition, string $message): void {
@@ -45,6 +51,9 @@ TXT;
 geweb_chat_alias_maps([
     'aliases' => ['Grmt' => 'garmt', 'johndoe' => 'john', 'live:john_99999' => 'john', 'simonk1' => 'simon_k', 'julesz' => 'jules'],
     'display_names' => ['grmt' => 'garmt', 'john doe' => 'john'],
+    'private_participants' => ['ariane'],
+    'private_titles' => [],
+    'private_direct_participants' => ['simon_k'],
 ]);
 
 try {

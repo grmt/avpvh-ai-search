@@ -4,6 +4,12 @@ namespace Geweb\AISearch;
 defined('ABSPATH') || exit;
 
 class WorkspacePageAccessController {
+    private const PAGE_META_CAPS = [
+        'edit_page' => 'edit_post',
+        'delete_page' => 'delete_post',
+        'read_page' => 'read_post',
+    ];
+
     private WorkspaceMembershipService $membershipService;
 
     public function __construct(?WorkspaceMembershipService $membershipService = null) {
@@ -18,6 +24,8 @@ class WorkspacePageAccessController {
      * @return array<int,string>
      */
     public function filterPageCapabilities(array $caps, string $cap, int $userId, array $args): array {
+        // WordPress checks pages with the *_page meta caps (REST, editor, list tables).
+        $cap = self::PAGE_META_CAPS[$cap] ?? $cap;
         if ($this->shouldBypassCapabilityFilter($cap, $userId, $args)) {
             return $caps;
         }
@@ -35,6 +43,13 @@ class WorkspacePageAccessController {
         if (!$this->membershipService->userBelongsToWorkspace($userId, $pageWorkspaceId)) {
             return ['do_not_allow'];
         }
+        if ($cap !== 'read_post' && !$this->membershipService->userCanEditWorkspace($userId, $pageWorkspaceId)) {
+            return ['do_not_allow'];
+        }
+
+        if ($cap === 'read_post' && get_post_status($pageId) !== 'publish') {
+            return $caps;
+        }
 
         return $this->buildWorkspaceCapabilityMap($cap, $pageId);
     }
@@ -45,9 +60,12 @@ class WorkspacePageAccessController {
     }
 
     public function canUserCreateWorkspacePages(int $userId): bool {
-        return $userId > 0
-            && user_can($userId, 'edit_pages')
-            && !empty($this->membershipService->getUserWorkspaceIds($userId));
+        foreach ($this->membershipService->getUserWorkspaceIds($userId) as $workspaceId) {
+            if ($this->canUserCreatePageInWorkspace($userId, $workspaceId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function currentUserCanEditWorkspacePage(int $pageId): bool {
@@ -129,7 +147,7 @@ class WorkspacePageAccessController {
             return true;
         }
 
-        if ($userId <= 0 || empty($args) || user_can($userId, 'manage_options')) {
+        if (empty($args) || ($userId > 0 && user_can($userId, 'manage_options'))) {
             return true;
         }
 

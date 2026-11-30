@@ -748,7 +748,7 @@ function ensureMarkdownCacheModal() {
 								'<pre class="geweb-ai-markdown-cache-modal-body" style="display:none;margin:0;padding:20px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas, Monaco, monospace;background:#f8fafc;flex:1;"></pre>' +
 								'<pre class="geweb-ai-markdown-cache-modal-html" style="display:none;margin:0;padding:20px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas, Monaco, monospace;background:#f8fafc;flex:1;"></pre>' +
 								'<div class="geweb-ai-markdown-cache-modal-browser" style="display:none;flex:1;min-height:0;background:#f8fafc;">' +
-										'<iframe class="geweb-ai-markdown-cache-modal-browser-frame" src="about:blank" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" style="display:block;width:100%;height:100%;border:0;background:#fff;"></iframe>' +
+										'<iframe class="geweb-ai-markdown-cache-modal-browser-frame" src="about:blank" sandbox="" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" style="display:block;width:100%;height:100%;border:0;background:#fff;"></iframe>' +
 								'</div>' +
 						'</div>' +
 				'</div>'
@@ -1898,7 +1898,7 @@ return;
 												isProcessing = false;
 										}
 								} else {
-										$('#geweb-generate-status').html('<p style="color: red;">Error: ' + response.data.message + '</p>');
+										$('#geweb-generate-status').empty().append($('<p style="color: red;"></p>').text('Error: ' + (response.data?.message || 'Unknown error')));
 										$('#geweb-generate-library').prop('disabled', false);
 										isProcessing = false;
 								}
@@ -1962,7 +1962,7 @@ return;
 												isBuildingMarkdownCache = false;
 										}
 								} else {
-										$('#geweb-build-markdown-cache-status').html('<p style="color: red;">Error: ' + response.data.message + '</p>');
+										$('#geweb-build-markdown-cache-status').empty().append($('<p style="color: red;"></p>').text('Error: ' + (response.data?.message || 'Unknown error')));
 										$('#geweb-build-markdown-cache').prop('disabled', false);
 										isBuildingMarkdownCache = false;
 								}
@@ -2051,7 +2051,15 @@ return;
 						if (/^https?:\/\//i.test(originalUrl)) {
 								$modal.find('.geweb-ai-markdown-cache-open-original').attr('href', originalUrl).show();
 								$modal.find('.geweb-ai-markdown-cache-mode-browser').show();
-								$modal.find('.geweb-ai-markdown-cache-modal-browser-frame').attr('src', originalUrl);
+								// PDFs and images need the browser viewer; anything else (SVG, HTML) runs sandboxed,
+								// so it cannot script the wp-admin origin.
+								const $frame = $modal.find('.geweb-ai-markdown-cache-modal-browser-frame');
+								if (/\.(pdf|png|jpe?g|gif|webp|tiff?)(?:[?#]|$)/i.test(originalUrl)) {
+										$frame.removeAttr('sandbox');
+								} else {
+										$frame.attr('sandbox', '');
+								}
+								$frame.attr('src', originalUrl);
 						}
 						$modal.find('.geweb-ai-markdown-cache-modal-rendered').html(renderMarkdownPreview(markdown));
 						$modal.find('.geweb-ai-markdown-cache-modal-body').text(markdown);
@@ -2082,7 +2090,8 @@ return;
 
 				const $modal = $link.closest('#geweb-ai-markdown-cache-modal');
 				const $container = $modal.find('.geweb-ai-markdown-cache-modal-rendered').first();
-				const $target = $container.find(href).first();
+				const targetElement = globalThis.document.getElementById(href.slice(1));
+				const $target = targetElement && $container[0]?.contains(targetElement) ? $(targetElement) : $();
 				if (!$container.length || !$target.length) {
 						return;
 				}

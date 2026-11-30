@@ -7,6 +7,9 @@ class FrontendSearchResultExcerptBuilder {
     private const REGEX_WHITESPACE = '/\s+/';
 
     public static function build(int $postId): string {
+        if (post_password_required($postId) || !SourcePostAccess::currentUserCanRead($postId)) {
+            return __('No preview text available for this result.', 'avpvh-ai-search');
+        }
         $content = self::getPostContentExcerpt($postId);
         if ($content === '') {
             $content = self::normalizeText((string) get_the_excerpt($postId));

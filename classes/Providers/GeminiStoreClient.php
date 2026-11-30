@@ -1,6 +1,10 @@
 <?php
 namespace Geweb\AISearch;
 
+// Exception messages here are plain text for logs and JSON responses; they are
+// escaped where they are shown (esc_html in PHP, .text() in JS), not at the throw.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 defined('ABSPATH') || exit;
 
 /**
@@ -96,6 +100,8 @@ class GeminiStoreClient {
             return;
         }
 
+        GeminiResourceName::assertStoreName($storeName);
+        StoreSiteBinding::assertWritable($storeName);
         $this->deleteStoreByName($storeName);
 
         if ($storeName === $this->readStoreData()) {
@@ -154,6 +160,9 @@ class GeminiStoreClient {
      */
     public function getStoreDocuments(string $storeName, bool $forceRefresh = false): array {
         $storeName = trim($storeName);
+        if ($storeName !== '') {
+            GeminiResourceName::assertStoreName($storeName);
+        }
         $cached = $storeName !== '' ? $this->getCachedStoreDocuments($storeName) : null;
         $cacheTimeBefore = $storeName !== '' ? $this->getCachedStoreDocumentsCacheTime($storeName) : 0;
         $lockToken = null;
@@ -183,6 +192,7 @@ class GeminiStoreClient {
     }
 
     private function deleteStoreByName(string $storeName): void {
+        GeminiResourceName::assertStoreName($storeName);
         if ($this->apiKey === '') {
             throw new ConfigurationException('Configuration error');
         }
@@ -386,6 +396,7 @@ class GeminiStoreClient {
     }
 
     private function countStoreDocuments(string $storeName): int {
+        GeminiResourceName::assertStoreName($storeName);
         $count = 0;
         $pageToken = '';
 
@@ -411,6 +422,7 @@ class GeminiStoreClient {
      * @return array<int,array<string,string>>
      */
     private function listStoreDocuments(string $storeName): array {
+        GeminiResourceName::assertStoreName($storeName);
         $items = [];
         $pageToken = '';
 

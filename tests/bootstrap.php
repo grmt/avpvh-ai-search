@@ -183,6 +183,13 @@ if (!function_exists('get_posts')) {
 
 if (!class_exists('WP_Post')) {
     class WP_Post {
+        public int $ID = 0;
+        public string $post_type = 'page';
+        public string $post_status = 'publish';
+        public string $post_password = '';
+        public string $post_name = '';
+        public int $post_parent = 0;
+        public int $menu_order = 0;
         public string $post_content = '';
         public function __construct(string $content = '') {
             $this->post_content = $content;

@@ -43,7 +43,8 @@
 
 			const phrase = String(matchPhrase || '').trim();
 			const parsed = safeParseUrl(normalizedUrl);
-			if (!parsed) {
+			// Only web links open: never javascript:, data: or other schemes from cached references.
+			if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
 				return null;
 			}
 
@@ -567,8 +568,7 @@
 				return html;
 			}
 
-			const container = document.createElement('div');
-			container.innerHTML = String(html || '');
+			const container = new globalThis.DOMParser().parseFromString(String(html || ''), 'text/html').body;
 			const normalizedPhrase = phrase.toLowerCase();
 			const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
 			let matchedNode = null;
@@ -592,8 +592,7 @@
 
 		sanitizeChunkHtml(html) {
 			const allowed = new Set(['p', 'br', 'b', 'strong', 'i', 'em', 'ul', 'ol', 'li', 'a', 'code', 'pre']);
-			const container = document.createElement('div');
-			container.innerHTML = String(html || '');
+			const container = new globalThis.DOMParser().parseFromString(String(html || ''), 'text/html').body;
 			container.querySelectorAll('*').forEach((element) => {
 				const tagName = element.tagName.toLowerCase();
 				if (!allowed.has(tagName)) {
@@ -812,8 +811,7 @@
 				return html;
 			}
 
-			const container = document.createElement('div');
-			container.innerHTML = html;
+			const container = new globalThis.DOMParser().parseFromString(html, 'text/html').body;
 			const blocks = Array.from(container.querySelectorAll('p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th'))
 				.filter((node) => String(node.textContent || '').trim() !== '');
 			const targetBlocks = blocks.length ? blocks : [container];
@@ -979,8 +977,7 @@
 				return html;
 			}
 
-			const container = document.createElement('div');
-			container.innerHTML = html;
+			const container = new globalThis.DOMParser().parseFromString(html, 'text/html').body;
 			this.appendFallbackFootnoteMarker(container, footnotes);
 			return container.innerHTML;
 		},
@@ -2777,8 +2774,7 @@
 				return [];
 			}
 
-			const parser = document.createElement('div');
-			parser.innerHTML = html;
+			const parser = new globalThis.DOMParser().parseFromString(html, 'text/html').body;
 
 			const extracted = [];
 			parser.querySelectorAll('a[href]').forEach((anchor) => {
@@ -2971,7 +2967,7 @@
 			}
 
 			const normalized = safeParseUrl(candidate, siteUrl);
-			if (!normalized) {
+			if (!normalized || !['http:', 'https:'].includes(normalized.protocol)) {
 				return '';
 			}
 

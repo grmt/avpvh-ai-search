@@ -1,6 +1,10 @@
 <?php
 namespace Geweb\AISearch;
 
+// Exception messages here are plain text for logs and JSON responses; they are
+// escaped where they are shown (esc_html in PHP, .text() in JS), not at the throw.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 defined('ABSPATH') || exit;
 
 /**
@@ -189,6 +193,7 @@ class GeminiSearchCoordinator {
      */
     private function executeSearchRequest(string $model, array $body, int $timeoutSeconds, int $maxAttempts, int $overallAttemptBase, int $overallAttemptMax): array {
         if ($this->supportsThoughtSummaries($model) && function_exists('curl_init')) {
+            GeminiModelRules::assertValidModelName($model);
             $url = $this->apiBase . '/models/' . $model . ':streamGenerateContent?alt=sse';
             try {
                 return $this->makeStreamingRequest($url, $body, $timeoutSeconds, $maxAttempts, $overallAttemptBase, $overallAttemptMax);
@@ -206,6 +211,7 @@ class GeminiSearchCoordinator {
             }
         }
 
+        GeminiModelRules::assertValidModelName($model);
         $url = $this->apiBase . '/models/' . $model . ':generateContent';
         return $this->makeRequest($url, $body, 'POST', $timeoutSeconds, $maxAttempts, $overallAttemptBase, $overallAttemptMax);
     }

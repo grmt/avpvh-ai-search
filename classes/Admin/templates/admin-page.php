@@ -105,7 +105,7 @@ $fieldHelper = new \Geweb\AISearch\AdminSettingFieldHelper();
                             <p class="description" id="geweb-api-key-replacement-warning" style="display:none; color:#996800;">
                                 You are entering a new API key. The currently saved working key will no longer be used after you save settings.
                             </p>
-                            <p class="description">Enter a Google AI Studio Gemini API key from <a href="https://aistudio.google.com/app/api-keys" target="_blank">Google AI Studio</a>. Other Google Cloud or Maps API keys will not work here.</p>
+                            <p class="description">Enter a Google AI Studio Gemini API key from <a href="https://aistudio.google.com/app/api-keys" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. Other Google Cloud or Maps API keys will not work here.</p>
                             <?php if (is_array($connectionStatus) && !empty($connectionStatus['status'])): ?>
                                 <?php
                                 $apiStatus = (string) $connectionStatus['status'];

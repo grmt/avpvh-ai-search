@@ -98,8 +98,8 @@
 	}
 
 	function sanitizeHtml(html) {
-		const container = globalThis.document.createElement('div');
-		container.innerHTML = String(html || '');
+		const container = new globalThis.DOMParser().parseFromString(String(html || ''), 'text/html').body;
+		container.querySelectorAll('script, style, iframe, svg, math, object, embed, template, link, meta, base').forEach((element) => element.remove());
 
 		Array.from(container.querySelectorAll('*')).forEach((element) => {
 			const tagName = String(element.tagName || '').toLowerCase();
@@ -116,8 +116,11 @@
 					return;
 				}
 
-				if (tagName === 'a' && attribute.name === 'id') {
-					if (!/^[A-Za-z][A-Za-z0-9\-_:.]*$/.test(attribute.value)) {
+				if (attribute.name === 'id') {
+					// An id that matches a global (window.geweb_aisearch, document.forms ...) would
+					// shadow it through named access: drop those to prevent DOM clobbering.
+					if (tagName !== 'a' || !/^[A-Za-z][A-Za-z0-9\-_:.]*$/.test(attribute.value)
+						|| attribute.value in globalThis || attribute.value in globalThis.document) {
 						element.removeAttribute('id');
 					}
 					return;

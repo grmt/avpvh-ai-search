@@ -395,7 +395,13 @@ class AdminPageConfigBuilder {
     }
 
     private function getConflictNotice(): string {
-        return isset($_GET['geweb_conflict']) ? sanitize_text_field(wp_unslash($_GET['geweb_conflict'])) : '';
+        if (empty($_GET['geweb_conflict'])) {
+            return '';
+        }
+        $key = WP::CONFLICT_NOTICE_TRANSIENT . get_current_user_id();
+        $notice = get_transient($key);
+        delete_transient($key);
+        return is_string($notice) ? sanitize_text_field($notice) : '';
     }
 
     /**

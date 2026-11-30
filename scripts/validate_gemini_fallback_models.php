@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+
 $repoRoot = dirname(__DIR__);
 $providerConfigPath = $repoRoot . '/classes/Providers/GeminiHelpersTrait.php';
 $modelRegistryPath = $repoRoot . '/classes/Providers/GeminiModelRegistry.php';
@@ -129,8 +135,8 @@ function extractQuotedArrayFromMethod(string $source, string $methodName): array
  */
 function fetchLiveGeminiModels(string $apiKey): array
 {
-    $url = 'https://generativelanguage.googleapis.com/v1beta/models?key=' . rawurlencode($apiKey);
-    [$response, $statusLine] = fetchGeminiListModelsResponse($url);
+    $url = 'https://generativelanguage.googleapis.com/v1beta/models';
+    [$response, $statusLine] = fetchGeminiListModelsResponse($url, $apiKey);
     ensureSuccessfulGeminiResponse($response, $statusLine);
     $payload = decodeGeminiListModelsPayload($response);
 
@@ -144,14 +150,15 @@ function fetchLiveGeminiModels(string $apiKey): array
 /**
  * @return array{0:string,1:string}
  */
-function fetchGeminiListModelsResponse(string $url): array
+function fetchGeminiListModelsResponse(string $url, string $apiKey): array
 {
     $context = stream_context_create([
         'http' => [
             'method' => 'GET',
             'timeout' => 20,
             'ignore_errors' => true,
-            'header' => "Accept: application/json\r\n",
+            // The key goes in a header, never the URL (logs, proxies).
+            'header' => "Accept: application/json\r\nx-goog-api-key: " . $apiKey . "\r\n",
         ],
     ]);
 

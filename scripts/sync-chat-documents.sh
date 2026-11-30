@@ -10,6 +10,20 @@ readonly PLUGIN_DIR='/var/www/html/wp-content/plugins/geweb-ai-search'
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly ENDPOINT_TEMPLATE="${SCRIPT_DIR}/sync-chat-documents-endpoint.php"
 
+# Every value below is interpolated into a remote shell command: allow only
+# plain names, never quotes, spaces or a leading dash.
+require_safe_value() {
+    if [[ ! "$2" =~ $3 ]]; then
+        echo "Refusing unsafe value for $1: $2" >&2
+        exit 2
+    fi
+}
+require_safe_value SSH_TARGET "$SSH_TARGET" '^[A-Za-z0-9._][A-Za-z0-9._@-]*$'
+require_safe_value SITE_DOMAIN "$SITE_DOMAIN" '^[A-Za-z0-9][A-Za-z0-9.-]*$'
+require_safe_value WORDPRESS_CONTAINER "$WORDPRESS_CONTAINER" '^[A-Za-z0-9][A-Za-z0-9_.-]*$'
+require_safe_value WORDPRESS_FILE_USER "$WORDPRESS_FILE_USER" '^[0-9]+$'
+
+
 transfer_dir=''
 endpoint_name=''
 remote_endpoint=''
@@ -19,7 +33,7 @@ cleanup() {
     trap - EXIT INT TERM
     set +e
     if [[ -n "$remote_endpoint" ]]; then
-        ssh "$SSH_TARGET" \
+        ssh -- "$SSH_TARGET" \
             "set -e; docker exec -u '$WORDPRESS_FILE_USER' '$WORDPRESS_CONTAINER' rm -f '$PLUGIN_DIR/$endpoint_name'; rm -f '$remote_endpoint'" \
             >/dev/null 2>&1 || status=1
     fi
@@ -46,14 +60,14 @@ prepare_endpoint() {
 }
 
 install_endpoint() {
-    scp "${transfer_dir}/${endpoint_name}" "${SSH_TARGET}:${remote_endpoint}" >/dev/null
-    ssh "$SSH_TARGET" "docker cp '$remote_endpoint' '$WORDPRESS_CONTAINER:$PLUGIN_DIR/$endpoint_name'" >/dev/null
+    scp -- "${transfer_dir}/${endpoint_name}" "${SSH_TARGET}:${remote_endpoint}" >/dev/null
+    ssh -- "$SSH_TARGET" "docker cp '$remote_endpoint' '$WORDPRESS_CONTAINER:$PLUGIN_DIR/$endpoint_name'" >/dev/null
 }
 
 run_batch() {
     local token="$1"
-    ssh "$SSH_TARGET" \
-        "curl -fsS --max-time 900 --resolve '$SITE_DOMAIN:443:127.0.0.1' -X POST --data-urlencode 'token=$token' --data-urlencode 'limit=3' 'https://$SITE_DOMAIN/wp-content/plugins/geweb-ai-search/$endpoint_name'"
+    printf '%s' "$token" | ssh -- "$SSH_TARGET" \
+        "curl -fsS --max-time 900 --resolve '$SITE_DOMAIN:443:127.0.0.1' -X POST --data-urlencode token@- --data-urlencode 'limit=3' 'https://$SITE_DOMAIN/wp-content/plugins/geweb-ai-search/$endpoint_name'"
 }
 
 main() {

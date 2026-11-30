@@ -237,6 +237,7 @@ class FrontendAiWorkspaceController {
                 'includeSourceAgainTitle' => __('Allow this source again for the next question', 'avpvh-ai-search'),
                 'useAllSourcesAgain' => __('Use all sources again', 'avpvh-ai-search'),
                 'oneSourceTemporarilyExcluded' => __('1 source temporarily excluded for the next question.', 'avpvh-ai-search'),
+                /* translators: %d: number of excluded sources. */
                 'multipleSourcesTemporarilyExcluded' => __('%d sources temporarily excluded for the next question.', 'avpvh-ai-search'),
                 'savedChat' => __('Saved chat', 'avpvh-ai-search'),
                 'untitledConversation' => __('Untitled chat', 'avpvh-ai-search'),
@@ -665,6 +666,7 @@ class FrontendAiWorkspaceController {
                     $searchQuery = new \WP_Query([
                         'post_type' => $postTypes,
                         'post_status' => 'publish',
+                        'has_password' => false,
                         's' => $query,
                         'posts_per_page' => 8,
                         'post__not_in' => array_filter([FrontendAiContext::getFrontendAiPageId()]),
@@ -673,8 +675,9 @@ class FrontendAiWorkspaceController {
                     <?php if ($searchQuery->have_posts()): ?>
                         <ul class="geweb-ai-search-results-list">
                             <?php while ($searchQuery->have_posts()): $searchQuery->the_post(); ?>
+                                <?php if (!SourcePostAccess::currentUserCanRead((int) get_the_ID())) { continue; } ?>
                                 <li class="geweb-ai-search-result-item">
-                                    <a href="<?php the_permalink(); ?>" class="geweb-ai-search-result-link"><?php the_title(); ?></a>
+                                    <a href="<?php echo esc_url(get_permalink()); ?>" class="geweb-ai-search-result-link"><?php echo esc_html(get_the_title()); ?></a>
                                     <div class="geweb-ai-search-result-excerpt"><?php echo esc_html(FrontendAiContext::buildFrontendSearchResultExcerpt(get_the_ID())); ?></div>
                                 </li>
                             <?php endwhile; ?>
@@ -690,7 +693,9 @@ class FrontendAiWorkspaceController {
     }
 
     private function shouldLoadFullFrontendWorkspace(): bool {
-        if (is_admin()) {
+        // The full workspace carries prompts, models and search results: only
+        // for visitors who may use it, never for guests while guest access is off.
+        if (is_admin() || !FrontendAiAccess::currentVisitorCanUseFrontend()) {
             return false;
         }
 

@@ -13,14 +13,9 @@ class UserScopeGuestCookie {
             return $cookieValue;
         }
 
-        $generated = wp_generate_password(20, false, false);
-        $generated = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $generated);
-        $generated = is_string($generated) ? $generated : '';
-        if ($generated === '') {
-            $generated = md5(uniqid('geweb_ai_scope', true));
-        }
-
-        self::persist($cookieName, $generated, $ttlSeconds);
+        $generated = bin2hex(random_bytes(16));
+        $payload = $generated . '.' . (time() + $ttlSeconds);
+        self::persist($cookieName, $payload . '.' . self::sign($cookieName, $payload), $ttlSeconds);
 
         return $generated;
     }
@@ -28,11 +23,19 @@ class UserScopeGuestCookie {
     private static function read(string $cookieName): string {
         $rawValue = isset($_COOKIE[$cookieName]) ? wp_unslash($_COOKIE[$cookieName]) : '';
         $value = is_string($rawValue) ? trim($rawValue) : '';
-        if ($value === '' || !preg_match('/^[a-zA-Z0-9_-]{8,64}$/', $value)) {
+        if (!preg_match('/^([a-f0-9]{32})\.(\d{1,12})\.([a-f0-9]{64})$/D', $value, $matches)) {
             return '';
         }
 
-        return $value;
+        $payload = $matches[1] . '.' . $matches[2];
+        if ((int) $matches[2] <= time() || !hash_equals(self::sign($cookieName, $payload), $matches[3])) {
+            return '';
+        }
+        return $matches[1];
+    }
+
+    private static function sign(string $cookieName, string $payload): string {
+        return hash_hmac('sha256', $cookieName . ':' . $payload, wp_salt('auth'));
     }
 
     private static function persist(string $cookieName, string $value, int $ttlSeconds): void {
@@ -57,12 +60,12 @@ class UserScopeGuestCookie {
                 'path' => $path,
                 'domain' => $domain,
                 'secure' => $secure,
-                'httponly' => false,
+                'httponly' => true,
                 'samesite' => 'Lax',
             ]);
             return;
         }
 
-        setcookie($cookieName, $value, $expires, $path . '; samesite=Lax', $domain, $secure, false);
+        setcookie($cookieName, $value, $expires, $path . '; samesite=Lax', $domain, $secure, true);
     }
 }

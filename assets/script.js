@@ -1370,7 +1370,7 @@ return;
 				? String(xhr.responseText).trim()
 				: '';
 			if (rawResponseText) {
-				const plainText = $('<div></div>').html(rawResponseText).text().replaceAll(/\s+/g, ' ').trim();
+				const plainText = new globalThis.DOMParser().parseFromString(rawResponseText, 'text/html').body.textContent.replaceAll(/\s+/g, ' ').trim();
 				if (plainText) {
 					return plainText.length > 220 ? `${plainText.slice(0, 217)}...` : plainText;
 				}
@@ -3619,8 +3619,7 @@ return;
 					const urlRegex = /(?<!href=["'])(?<!src=["'])(https?:\/\/[^\s<>"']+)/g;
 					const normalizedHtml = String(html || '').replaceAll(urlRegex, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
 			const allowed = new Set(['p', 'br', 'b', 'strong', 'i', 'em', 'ul', 'ol', 'li', 'a', 'h1', 'h2', 'h3', 'span', 'sup', 'div']);
-					const div = document.createElement('div');
-					div.innerHTML = normalizedHtml;
+					const div = new globalThis.DOMParser().parseFromString(normalizedHtml, 'text/html').body;
 
 					div.querySelectorAll('*').forEach((el) => {
 							this.sanitizeAnswerElement(el, allowed);
@@ -3699,12 +3698,20 @@ return;
 		},
 
 		readStoredChatState() {
-			if (!globalThis.localStorage) {
+			// Chats and their sources live for the browser session only; drop what
+			// older versions kept in localStorage.
+			try {
+				globalThis.localStorage?.removeItem(this.getStoredChatStateKey());
+			} catch (error) {
+				// eslint-disable-next-line no-console
+				console.debug('Removing legacy chat state failed.', error);
+			}
+			if (!globalThis.sessionStorage) {
 				return null;
 			}
 
 			try {
-				const rawValue = globalThis.localStorage.getItem(this.getStoredChatStateKey());
+				const rawValue = globalThis.sessionStorage.getItem(this.getStoredChatStateKey());
 				if (!rawValue) {
 					return null;
 				}
@@ -3719,7 +3726,7 @@ return;
 		},
 
 		syncStoredChatState() {
-			if (!globalThis.localStorage) {
+			if (!globalThis.sessionStorage) {
 				return;
 			}
 
@@ -3733,13 +3740,13 @@ return;
 			};
 
 			try {
-				globalThis.localStorage.setItem(this.getStoredChatStateKey(), JSON.stringify(state));
+				globalThis.sessionStorage.setItem(this.getStoredChatStateKey(), JSON.stringify(state));
 			} catch (error) {
 				const isQuotaError = error instanceof DOMException
 					&& (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED');
 				if (isQuotaError) {
 					try {
-						globalThis.localStorage.setItem(this.getStoredChatStateKey(), JSON.stringify({ ...state, conversationArchive: [] }));
+						globalThis.sessionStorage.setItem(this.getStoredChatStateKey(), JSON.stringify({ ...state, conversationArchive: [] }));
 					} catch (retryError) {
 						// eslint-disable-next-line no-console
 						console.debug('Saving stored chat state failed even after trimming archive.', retryError);

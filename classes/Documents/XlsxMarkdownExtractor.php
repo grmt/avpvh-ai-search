@@ -1,6 +1,10 @@
 <?php
 namespace Geweb\AISearch;
 
+// Exception messages here are plain text for logs and JSON responses; they are
+// escaped where they are shown (esc_html in PHP, .text() in JS), not at the throw.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 defined('ABSPATH') || exit;
 
 /**
@@ -12,10 +16,23 @@ class XlsxMarkdownExtractionException extends \RuntimeException {}
  * Extracts basic worksheet content from .xlsx files into Markdown.
  */
 class XlsxMarkdownExtractor {
+    private const MESSAGE_ENTRY_TOO_LARGE = 'Spreadsheet entry exceeds the uncompressed size limit.';
+    private const MAX_XML_BYTES = 10 * 1024 * 1024;
+    private const MAX_TOTAL_XML_BYTES = 20 * 1024 * 1024;
+    private const MAX_ARCHIVE_ENTRIES = 2048;
+    private const MAX_SHEETS = 64;
+    private const MAX_ROWS = 10000;
+    private const MAX_COLUMNS = 256;
+    private const MAX_RENDERED_CELLS = 250000;
+    private const MAX_SHARED_STRINGS = 100000;
+    private const MAX_CELL_BYTES = 65536;
+    private int $readBytes = 0;
+
     /**
      * @throws XlsxMarkdownExtractionException
      */
     public function extract(string $filePath, string $displayName = ''): string {
+        $this->readBytes = 0;
         if (!is_file($filePath)) {
             throw new XlsxMarkdownExtractionException('Spreadsheet file does not exist.');
         }
@@ -55,6 +72,7 @@ class XlsxMarkdownExtractor {
         $markdown[] = '# ' . $documentTitle;
         $markdown[] = '';
 
+        $markdownBytes = 0;
         foreach ($sheetDefinitions as $sheetDefinition) {
             $sheetPath = $sheetDefinition['path'];
             if (!in_array($sheetPath, $archiveEntries, true)) {
@@ -65,6 +83,10 @@ class XlsxMarkdownExtractor {
             $sheetMarkdown = $this->buildSheetMarkdown($sheetDefinition['name'], $sheetXml, $sharedStrings);
             if ($sheetMarkdown === '') {
                 continue;
+            }
+            $markdownBytes += strlen($sheetMarkdown);
+            if ($markdownBytes > self::MAX_XML_BYTES) {
+                throw new XlsxMarkdownExtractionException('Spreadsheet exceeds the Markdown output limit.');
             }
 
             $markdown[] = $sheetMarkdown;
@@ -79,38 +101,76 @@ class XlsxMarkdownExtractor {
      * @throws XlsxMarkdownExtractionException
      */
     private function listArchiveEntries(string $filePath): array {
-        if (class_exists(\ZipArchive::class)) {
-            return $this->listZipArchiveEntries($filePath);
-        }
+        return class_exists(\ZipArchive::class)
+            ? $this->listZipArchiveEntries($filePath)
+            : $this->listPharArchiveEntries($filePath);
+    }
 
-        $command = sprintf('unzip -Z1 %s 2>/dev/null', escapeshellarg($filePath));
-        $output = [];
-        $exitCode = 0;
-        exec($command, $output, $exitCode);
-        if ($exitCode !== 0) {
-            throw new XlsxMarkdownExtractionException('Could not inspect spreadsheet archive contents.');
+    /**
+     * @return array<int,string>
+     * @throws XlsxMarkdownExtractionException
+     */
+    private function listPharArchiveEntries(string $filePath): array {
+        $archive = $this->openPharArchive($filePath);
+        $prefix = 'phar://' . wp_normalize_path((string) realpath($filePath)) . '/';
+        $entries = [];
+        $total = 0;
+        foreach (new \RecursiveIteratorIterator($archive) as $entry) {
+            $total += $entry->getSize();
+            if (count($entries) >= self::MAX_ARCHIVE_ENTRIES || $entry->getSize() > self::MAX_XML_BYTES
+                || $total > self::MAX_TOTAL_XML_BYTES) {
+                throw new XlsxMarkdownExtractionException('Spreadsheet exceeds the archive size or entry limit.');
+            }
+            $entries[] = substr($entry->getPathname(), strlen($prefix));
         }
-
-        return array_values(array_filter(array_map('trim', $output), static function ($entry): bool {
-            return $entry !== '';
-        }));
+        return $entries;
     }
 
     /**
      * @throws XlsxMarkdownExtractionException
      */
     private function readArchiveEntry(string $filePath, string $entryPath): string {
-        if (class_exists(\ZipArchive::class)) {
-            return $this->readZipArchiveEntry($filePath, $entryPath);
+        if (!preg_match('#^xl/[A-Za-z0-9_./-]+$#D', $entryPath) || in_array('..', explode('/', $entryPath), true)) {
+            throw new XlsxMarkdownExtractionException('Spreadsheet contains an invalid internal entry path.');
         }
 
-        $command = sprintf('unzip -p %s %s 2>/dev/null', escapeshellarg($filePath), escapeshellarg($entryPath));
-        $output = shell_exec($command);
-        if (!is_string($output) || $output === '') {
-            throw new XlsxMarkdownExtractionException(sprintf('Could not read spreadsheet entry: %s', $entryPath));
+        $contents = class_exists(\ZipArchive::class)
+            ? $this->readZipArchiveEntry($filePath, $entryPath)
+            : $this->readPharArchiveEntry($filePath, $entryPath);
+        if ($contents === '' || strlen($contents) > self::MAX_XML_BYTES) {
+            throw new XlsxMarkdownExtractionException('Could not safely read spreadsheet XML.');
         }
+        $this->recordEntryRead(strlen($contents));
+        return $contents;
+    }
 
-        return $output;
+    private function readPharArchiveEntry(string $filePath, string $entryPath): string {
+        $archive = $this->openPharArchive($filePath);
+        $entry = $archive[$entryPath];
+        if ($entry->getSize() > self::MAX_XML_BYTES) {
+            throw new XlsxMarkdownExtractionException(self::MESSAGE_ENTRY_TOO_LARGE);
+        }
+        $reader = $entry->openFile('r');
+        $contents = '';
+        while (!$reader->eof() && strlen($contents) <= self::MAX_XML_BYTES) {
+            $chunk = $reader->fread(min(8192, self::MAX_XML_BYTES + 1 - strlen($contents)));
+            if ($chunk === '') {
+                break;
+            }
+            $contents .= $chunk;
+        }
+        return $contents;
+    }
+
+    private function openPharArchive(string $filePath): \PharData {
+        if (!class_exists(\PharData::class)) {
+            throw new XlsxMarkdownExtractionException('Spreadsheet conversion requires ZipArchive or PharData.');
+        }
+        try {
+            return new \PharData($filePath);
+        } catch (\UnexpectedValueException $error) {
+            throw new XlsxMarkdownExtractionException('Could not inspect spreadsheet archive contents.', 0, $error);
+        }
     }
 
     /**
@@ -121,6 +181,7 @@ class XlsxMarkdownExtractor {
         $archive = $this->openZipArchive($filePath);
         $entries = [];
         try {
+            $this->validateArchiveSize($archive);
             for ($index = 0; $index < $archive->numFiles; $index++) {
                 $entry = $archive->getNameIndex($index);
                 if (is_string($entry) && $entry !== '') {
@@ -134,22 +195,50 @@ class XlsxMarkdownExtractor {
         return $entries;
     }
 
+    private function validateArchiveSize(\ZipArchive $archive): void {
+        if ($archive->numFiles > self::MAX_ARCHIVE_ENTRIES) {
+            throw new XlsxMarkdownExtractionException('Spreadsheet has too many archive entries.');
+        }
+        $total = 0;
+        for ($index = 0; $index < $archive->numFiles; $index++) {
+            $stat = $archive->statIndex($index);
+            if ($stat === false || $stat['size'] > self::MAX_XML_BYTES) {
+                throw new XlsxMarkdownExtractionException(self::MESSAGE_ENTRY_TOO_LARGE);
+            }
+            $total += $stat['size'];
+            if ($total > self::MAX_TOTAL_XML_BYTES) {
+                throw new XlsxMarkdownExtractionException('Spreadsheet exceeds the total uncompressed size limit.');
+            }
+        }
+    }
+
     /**
      * @throws XlsxMarkdownExtractionException
      */
     private function readZipArchiveEntry(string $filePath, string $entryPath): string {
         $archive = $this->openZipArchive($filePath);
         try {
-            $contents = $archive->getFromName($entryPath);
+            $stat = $archive->statName($entryPath);
+            if ($stat === false || $stat['size'] > self::MAX_XML_BYTES) {
+                throw new XlsxMarkdownExtractionException(self::MESSAGE_ENTRY_TOO_LARGE);
+            }
+            $contents = $archive->getFromName($entryPath, self::MAX_XML_BYTES + 1);
         } finally {
             $archive->close();
         }
 
-        if (!is_string($contents) || $contents === '') {
+        if (!is_string($contents)) {
             throw new XlsxMarkdownExtractionException(sprintf('Could not read spreadsheet entry: %s', $entryPath));
         }
 
         return $contents;
+    }
+
+    private function recordEntryRead(int $size): void {
+        $this->readBytes += $size;
+        if ($size > self::MAX_XML_BYTES || $this->readBytes > self::MAX_TOTAL_XML_BYTES) {
+            throw new XlsxMarkdownExtractionException('Spreadsheet exceeds the XML read limit.');
+        }
     }
 
     /**
@@ -168,13 +257,9 @@ class XlsxMarkdownExtractor {
      * @return array<int,string>
      */
     private function parseSharedStrings(string $xml): array {
-        if (!preg_match_all('/<si\b[^>]*>(.*?)<\/si>/si', $xml, $matches)) {
-            return [];
-        }
-
         $strings = [];
-        foreach ($matches[1] as $sharedStringXml) {
-            $strings[] = $this->extractInlineText($sharedStringXml);
+        foreach ($this->iterateXmlMatches('/<si\b[^>]*>(.*?)<\/si>/si', $xml, self::MAX_SHARED_STRINGS) as $match) {
+            $strings[] = $this->extractInlineText($match[1]);
         }
 
         return $strings;
@@ -185,32 +270,30 @@ class XlsxMarkdownExtractor {
      */
     private function parseWorkbookSheets(string $workbookXml, string $relsXml): array {
         $relationshipTargets = [];
-        if (preg_match_all('/<Relationship\b([^>]*)\/>/si', $relsXml, $matches)) {
-            foreach ($matches[1] as $attributes) {
-                $id = $this->extractAttribute($attributes, 'Id');
-                $target = $this->extractAttribute($attributes, 'Target');
-                if ($id === '' || $target === '') {
-                    continue;
-                }
-
-                $relationshipTargets[$id] = 'xl/' . ltrim($target, '/');
+        foreach ($this->iterateXmlMatches('/<Relationship\b([^>]*)\/>/si', $relsXml, self::MAX_ARCHIVE_ENTRIES) as $match) {
+            $attributes = $match[1];
+            $id = $this->extractAttribute($attributes, 'Id');
+            $target = $this->extractAttribute($attributes, 'Target');
+            if ($id === '' || $target === '') {
+                continue;
             }
+
+            $relationshipTargets[$id] = 'xl/' . ltrim($target, '/');
         }
 
         $sheets = [];
-        if (preg_match_all('/<sheet\b([^>]*)\/>/si', $workbookXml, $matches)) {
-            foreach ($matches[1] as $attributes) {
-                $name = $this->extractAttribute($attributes, 'name');
-                $relationshipId = $this->extractAttribute($attributes, 'r:id');
-                if ($name === '' || $relationshipId === '' || empty($relationshipTargets[$relationshipId])) {
-                    continue;
-                }
-
-                $sheets[] = [
-                    'name' => $name,
-                    'path' => $relationshipTargets[$relationshipId],
-                ];
+        foreach ($this->iterateXmlMatches('/<sheet\b([^>]*)\/>/si', $workbookXml, self::MAX_SHEETS) as $match) {
+            $attributes = $match[1];
+            $name = $this->extractAttribute($attributes, 'name');
+            $relationshipId = $this->extractAttribute($attributes, 'r:id');
+            if ($name === '' || $relationshipId === '' || empty($relationshipTargets[$relationshipId])) {
+                continue;
             }
+
+            $sheets[] = [
+                'name' => $name,
+                'path' => $relationshipTargets[$relationshipId],
+            ];
         }
 
         return $sheets;
@@ -230,6 +313,9 @@ class XlsxMarkdownExtractor {
         }
 
         $maxColumnIndex = max(1, $maxColumnIndex);
+        if (count($rows) * $maxColumnIndex > self::MAX_RENDERED_CELLS) {
+            throw new XlsxMarkdownExtractionException('Spreadsheet exceeds the rendered cell limit.');
+        }
 
         $markdown = [];
         $markdown[] = '## Sheet: ' . $sheetName;
@@ -257,12 +343,8 @@ class XlsxMarkdownExtractor {
      * @return array<int,array<int,string>>
      */
     private function parseWorksheetRows(string $sheetXml, array $sharedStrings): array {
-        if (!preg_match_all('/<row\b([^>]*)>(.*?)<\/row>/si', $sheetXml, $rowMatches, PREG_SET_ORDER)) {
-            return [];
-        }
-
         $rows = [];
-        foreach ($rowMatches as $rowMatch) {
+        foreach ($this->iterateXmlMatches('/<row\b([^>]*)>(.*?)<\/row>/si', $sheetXml, self::MAX_ROWS) as $rowMatch) {
             $rowNumber = (int) $this->extractAttribute($rowMatch[1], 'r');
             if ($rowNumber <= 0) {
                 $rowNumber = count($rows) + 1;
@@ -279,16 +361,25 @@ class XlsxMarkdownExtractor {
         return $rows;
     }
 
+    /** @return \Generator<int,array<int,string>> */
+    private function iterateXmlMatches(string $pattern, string $xml, int $limit): \Generator {
+        $offset = 0;
+        $count = 0;
+        while (preg_match($pattern, $xml, $match, PREG_OFFSET_CAPTURE, $offset)) {
+            if (++$count > $limit) {
+                throw new XlsxMarkdownExtractionException('Spreadsheet exceeds the XML element limit.');
+            }
+            $offset = $match[0][1] + strlen($match[0][0]);
+            yield array_map(static fn(array $part): string => $part[0], $match);
+        }
+    }
+
     /**
      * @return array<int,string>
      */
     private function parseWorksheetRowCells(string $rowXml, array $sharedStrings): array {
-        if (!preg_match_all('/<c\b([^>]*?)(?:\/>|>(.*?)<\/c>)/si', $rowXml, $cellMatches, PREG_SET_ORDER)) {
-            return [];
-        }
-
         $rowCells = [];
-        foreach ($cellMatches as $cellMatch) {
+        foreach ($this->iterateXmlMatches('/<c\b([^>]*?)(?:\/>|>(.*?)<\/c>)/si', $rowXml, self::MAX_COLUMNS) as $cellMatch) {
             $columnIndex = $this->extractCellColumnIndex((string) $cellMatch[1], $rowCells);
             $type = strtolower($this->extractAttribute((string) $cellMatch[1], 't'));
             $cellBody = isset($cellMatch[2]) ? (string) $cellMatch[2] : '';
@@ -307,6 +398,9 @@ class XlsxMarkdownExtractor {
     }
 
     private function extractCellValue(string $type, string $cellXml, array $sharedStrings): string {
+        if (strlen($cellXml) > self::MAX_CELL_BYTES) {
+            throw new XlsxMarkdownExtractionException('Spreadsheet cell exceeds the text size limit.');
+        }
         $value = '';
 
         if ($type === 'inlineStr') {
@@ -315,7 +409,7 @@ class XlsxMarkdownExtractor {
             }
         } else {
             if (preg_match('/<v\b[^>]*>(.*?)<\/v>/si', $cellXml, $match)) {
-                $value = html_entity_decode(trim(strip_tags($match[1])), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                $value = html_entity_decode(wp_strip_all_tags($match[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
             } elseif (preg_match('/<t\b[^>]*>(.*?)<\/t>/si', $cellXml, $match)) {
                 $value = html_entity_decode(trim($match[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
             }
@@ -329,15 +423,18 @@ class XlsxMarkdownExtractor {
         }
 
         if ($value === '' && preg_match('/<f\b[^>]*>(.*?)<\/f>/si', $cellXml, $formulaMatch)) {
-            $value = 'Formula: ' . html_entity_decode(trim(strip_tags($formulaMatch[1])), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $value = 'Formula: ' . html_entity_decode(wp_strip_all_tags($formulaMatch[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         }
 
         return $this->normalizeCellText($value);
     }
 
     private function extractInlineText(string $xml): string {
+        if (strlen($xml) > self::MAX_CELL_BYTES) {
+            throw new XlsxMarkdownExtractionException('Spreadsheet cell exceeds the text size limit.');
+        }
         if (!preg_match_all('/<t\b[^>]*>(.*?)<\/t>/si', $xml, $matches)) {
-            return $this->normalizeCellText(html_entity_decode(trim(strip_tags($xml)), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            return $this->normalizeCellText(html_entity_decode(wp_strip_all_tags($xml), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         }
 
         $parts = array_map(static function (string $text): string {
@@ -394,6 +491,9 @@ class XlsxMarkdownExtractor {
         $length = strlen($letters);
         for ($offset = 0; $offset < $length; $offset++) {
             $index = ($index * 26) + (ord($letters[$offset]) - 64);
+            if ($index > self::MAX_COLUMNS) {
+                throw new XlsxMarkdownExtractionException('Spreadsheet cell reference exceeds the column limit.');
+            }
         }
 
         return $index;

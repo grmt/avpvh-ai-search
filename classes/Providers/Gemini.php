@@ -152,10 +152,10 @@ class Gemini implements AIProviderInterface {
      * @throws \Exception On deletion error
      */
     public function deleteDocument(string $documentName): void {
-        // Document names are "fileSearchStores/{store}/documents/{id}": guard the store they live in.
-        if (preg_match('#^(fileSearchStores/[^/]+)/#', ltrim($documentName, '/'), $matches) === 1) {
-            StoreSiteBinding::assertWritable($matches[1]);
-        }
+        // Document names are "fileSearchStores/{store}/documents/{id}": nothing else
+        // may reach the URL, and the store must belong to this site.
+        $documentName = ltrim(trim($documentName), '/');
+        StoreSiteBinding::assertWritable(GeminiResourceName::assertDocumentName($documentName));
         $this->createUploadClient()->deleteDocument($documentName);
     }
 
@@ -213,6 +213,7 @@ class Gemini implements AIProviderInterface {
             "Conversation:\n" . implode("\n", $lines);
 
         $requestModel = is_string($model) && $model !== '' ? $model : $this->model;
+        GeminiModelRules::assertValidModelName($requestModel);
         $url = self::API_BASE . '/models/' . $requestModel . ':generateContent';
         $body = [
             'contents' => [[

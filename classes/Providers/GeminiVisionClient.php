@@ -1,6 +1,10 @@
 <?php
 namespace Geweb\AISearch;
 
+// Exception messages here are plain text for logs and JSON responses; they are
+// escaped where they are shown (esc_html in PHP, .text() in JS), not at the throw.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 defined('ABSPATH') || exit;
 
 /**
@@ -66,6 +70,7 @@ class GeminiVisionClient {
 
         $model = apply_filters('geweb_aisearch_gemini_ocr_model', $this->defaultOcrModel);
         $model = is_string($model) && trim($model) !== '' ? trim($model) : $this->defaultOcrModel;
+        GeminiModelRules::assertValidModelName($model);
         $url = $this->apiBase . '/models/' . $model . ':generateContent';
         $timeoutSeconds = $this->getDocumentProcessingTimeoutSeconds($mimeType);
 
@@ -141,6 +146,15 @@ class GeminiVisionClient {
     /**
      * @return array<string,mixed>
      */
+    /** The API key and the file go to this URL: only Google's own upload host over https. */
+    public static function assertGoogleUploadUrl(string $uploadUrl): void {
+        $uploadParts = wp_parse_url($uploadUrl);
+        if (!is_array($uploadParts) || ($uploadParts['scheme'] ?? '') !== 'https'
+            || strtolower((string) ($uploadParts['host'] ?? '')) !== 'generativelanguage.googleapis.com') {
+            throw new \UnexpectedValueException('Gemini file upload start returned an unexpected upload URL.');
+        }
+    }
+
     private function uploadPromptFile(string $filePath, string $mimeType, string $readErrorMessage): array {
         $fileSize = @filesize($filePath);
         if (!is_int($fileSize) && !is_float($fileSize)) {
@@ -149,7 +163,7 @@ class GeminiVisionClient {
 
         $fileSize = (int) $fileSize;
         $displayName = basename($filePath);
-        $startUrl = $this->apiUploadBase . '/files?key=' . rawurlencode($this->apiKey);
+        $startUrl = $this->apiUploadBase . '/files';
         $metadata = wp_json_encode(['file' => ['display_name' => $displayName]]);
         if (!is_string($metadata) || $metadata === '') {
             throw new \Exception('Could not encode Gemini file upload metadata.');
@@ -181,6 +195,7 @@ class GeminiVisionClient {
         if ($uploadUrl === '') {
             throw new \Exception('Gemini file upload start returned no upload URL.');
         }
+        self::assertGoogleUploadUrl($uploadUrl);
 
         $content = file_get_contents($filePath);
         if ($content === false) {
@@ -250,7 +265,7 @@ class GeminiVisionClient {
      * @return array<string,mixed>
      */
     private function fetchPromptFile(string $name): array {
-        $url = $this->apiBase . '/' . ltrim($name, '/') . '?key=' . rawurlencode($this->apiKey);
+        $url = $this->apiBase . '/' . ltrim($name, '/');
         $response = wp_remote_get($url, [
             'timeout' => 30,
             'headers' => [
@@ -285,7 +300,7 @@ class GeminiVisionClient {
             return;
         }
 
-        $url = $this->apiBase . '/' . ltrim($name, '/') . '?key=' . rawurlencode($this->apiKey);
+        $url = $this->apiBase . '/' . ltrim($name, '/');
         wp_remote_request($url, [
             'method' => 'DELETE',
             'timeout' => 30,

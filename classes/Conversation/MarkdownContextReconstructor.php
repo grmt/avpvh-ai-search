@@ -50,7 +50,7 @@ class MarkdownContextReconstructor {
         if ($postId <= 0 && $sourceUrl !== '') {
             $postId = $this->resolver->extractPostIdFromUrl($sourceUrl);
         }
-        if ($postId <= 0) {
+        if ($postId <= 0 || !SourcePostAccess::currentUserCanRead($postId)) {
             return '';
         }
 

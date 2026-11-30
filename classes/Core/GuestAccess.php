@@ -24,10 +24,15 @@ class GuestAccess {
      */
     public static function registerFrontendAjax(string $action, callable $handler): void {
         add_action('wp_ajax_' . $action, $handler);
-        add_action('wp_ajax_nopriv_' . $action, static function () use ($handler): void {
+        add_action('wp_ajax_nopriv_' . $action, static function () use ($handler, $action): void {
             if (!self::allowed()) {
                 wp_send_json_error(['message' => __('Log in to use the search.', 'avpvh-ai-search')], 401);
             }
+            // Invalid requests must not spend the shared guest budgets.
+            if ($action !== 'geweb_get_nonce') {
+                check_ajax_referer('geweb_ai_search_search', 'nonce');
+            }
+            GuestRateLimiter::enforce($action);
             $handler();
         });
     }

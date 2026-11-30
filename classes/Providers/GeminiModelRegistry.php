@@ -212,6 +212,7 @@ class GeminiModelRegistry {
                 ],
             ];
 
+            GeminiModelRules::assertValidModelName($requestModel);
             $url = $this->apiBase . '/models/' . $requestModel . ':generateContent';
             $response = $this->makeRequest($url, $body, 'POST', $this->modelTestTimeoutSeconds);
             $responseText = $this->extractCandidateText($response);

@@ -1,6 +1,10 @@
 <?php
 namespace Geweb\AISearch;
 
+// Exception messages here are plain text for logs and JSON responses; they are
+// escaped where they are shown (esc_html in PHP, .text() in JS), not at the throw.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 defined('ABSPATH') || exit;
 
 /**
@@ -72,6 +76,7 @@ class GeminiUploadClient {
             throw new ConfigurationException('Configuration error');
         }
 
+        GeminiResourceName::assertDocumentName($documentName);
         $url = $this->apiBase . '/' . $documentName . '?force=1';
         $response = wp_remote_request($url, [
             'method' => 'DELETE',
@@ -193,7 +198,7 @@ class GeminiUploadClient {
      * @return array{http_code:int,body:string,elapsed_ms:int}
      */
     private function performMultipartUploadRequest(string $storeName, string $content, string $displayName, string $mimeType, bool $includeMimeTypeMetadata): array {
-        $url = $this->apiUploadBase . '/' . $storeName . ':uploadToFileSearchStore?key=' . $this->apiKey;
+        $url = $this->apiUploadBase . '/' . $storeName . ':uploadToFileSearchStore';
         $boundary = uniqid();
         $metadata = ['displayName' => $displayName];
         if ($includeMimeTypeMetadata) {

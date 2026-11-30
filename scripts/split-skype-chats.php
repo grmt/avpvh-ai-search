@@ -7,6 +7,12 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+
 const GEWEB_CHAT_HEADER_PATTERN = '/^Chat "(.*)"$/m';
 const GEWEB_CHAT_TIMESTAMP_PATTERN = '\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}';
 const GEWEB_CHAT_MAX_DOCUMENT_BYTES = 200000;
@@ -24,10 +30,13 @@ function geweb_chat_alias_maps(?array $override = null): array {
         $maps = [
             'aliases' => (array) ($override['aliases'] ?? []),
             'display_names' => (array) ($override['display_names'] ?? []),
+            'private_participants' => array_values(array_map('strval', (array) ($override['private_participants'] ?? []))),
+            'private_titles' => array_values(array_map('strval', (array) ($override['private_titles'] ?? []))),
+            'private_direct_participants' => array_values(array_map('strval', (array) ($override['private_direct_participants'] ?? []))),
         ];
     }
     if ($maps === null) {
-        $maps = ['aliases' => [], 'display_names' => []];
+        $maps = ['aliases' => [], 'display_names' => [], 'private_participants' => [], 'private_titles' => [], 'private_direct_participants' => []];
         $file = getenv('GEWEB_CHAT_ALIAS_FILE') ?: __DIR__ . '/skype-aliases.local.json';
         if (is_file($file)) {
             $decoded = json_decode((string) file_get_contents($file), true);
@@ -35,6 +44,9 @@ function geweb_chat_alias_maps(?array $override = null): array {
                 $maps = [
                     'aliases' => (array) ($decoded['aliases'] ?? []),
                     'display_names' => (array) ($decoded['display_names'] ?? []),
+                    'private_participants' => array_values(array_map('strval', (array) ($decoded['private_participants'] ?? []))),
+                    'private_titles' => array_values(array_map('strval', (array) ($decoded['private_titles'] ?? []))),
+                    'private_direct_participants' => array_values(array_map('strval', (array) ($decoded['private_direct_participants'] ?? []))),
                 ];
             }
         }
@@ -98,7 +110,12 @@ function geweb_chat_participant_for_alias(string $alias): ?string {
         return null;
     }
     $map = geweb_chat_alias_map();
-    return $map[$alias] ?? geweb_chat_unknown_participant($alias);
+    $participant = isset($map[$alias]) ? (string) $map[$alias] : '';
+    // Participant names become folder names: no separators or parent references.
+    if ($participant === '' || preg_match('/^[A-Za-z0-9_.-]+$/D', $participant) !== 1 || str_contains($participant, '..')) {
+        return geweb_chat_unknown_participant($alias);
+    }
+    return $participant;
 }
 
 function geweb_chat_participant_for_sender(string $sender): ?string {
@@ -362,20 +379,8 @@ function geweb_chat_display_title(string $title): string {
  * @return array<int,string>
  */
 function geweb_chat_private_participants(): array {
-    return [
-        'aherlah',
-        'ariane',
-        'donatella',
-        'evan',
-        'sloboda',
-        'unknown-1fa369c2',
-        'unknown-6fd84b5c',
-        'unknown-84054ae1',
-        'unknown-ab68c419',
-        'unknown-ddbbe994',
-        'vica',
-        'zita',
-    ];
+    // Names are personal data: they live in the git-ignored alias file, not here.
+    return geweb_chat_alias_maps()['private_participants'];
 }
 
 /**
@@ -386,11 +391,12 @@ function geweb_chat_private_participants(): array {
  */
 function geweb_chat_visibility(string $title, array $participants): string {
     $normalizedTitle = strtolower(trim($title));
-    $privateTitles = ['skuppens1', 'simon kuppens kuppens'];
+    $privateTitles = array_map('strtolower', geweb_chat_alias_maps()['private_titles']);
     $isExplicitPrivateTitle = in_array($normalizedTitle, $privateTitles, true);
-    $isDirectSimonChat = count($participants) <= 2 && in_array('simon_k', $participants, true);
+    $isPrivateDirectChat = count($participants) <= 2
+        && array_intersect($participants, geweb_chat_alias_maps()['private_direct_participants']) !== [];
     $hasPrivateParticipant = array_intersect($participants, geweb_chat_private_participants()) !== [];
-    return $isExplicitPrivateTitle || $isDirectSimonChat || $hasPrivateParticipant ? 'private' : 'internal';
+    return $isExplicitPrivateTitle || $isPrivateDirectChat || $hasPrivateParticipant ? 'private' : 'internal';
 }
 
 /**

@@ -123,8 +123,8 @@ return;
 	            }
 
 	            const buttonClasses = ['geweb-ai-trigger', 'geweb-ai-trigger--text'].join(' ');
-	            const searchWithAiLabel = this.escapeHtml(t('searchWithAi', 'AI search'));
-	            const $button = $(`<button type="button" class="${buttonClasses}" aria-label="${this.escapeAttr(searchWithAiLabel)}"><span class="geweb-ai-trigger-label">${searchWithAiLabel}</span></button>`);
+	            const searchWithAiText = t('searchWithAi', 'AI search');
+	            const $button = $(`<button type="button" class="${buttonClasses}" aria-label="${this.escapeAttr(searchWithAiText)}"><span class="geweb-ai-trigger-label">${this.escapeHtml(searchWithAiText)}</span></button>`);
 	            this.matchTriggerButtonSize($button, $searchButton);
 	            this.bindModalAiTrigger($button, $input);
 	            this.appendAITriggerButton($form, $button, $());
@@ -1409,6 +1409,10 @@ return;
 
 		        this.syncPanelCollapseButtons();
 		    },
+
+	    escapeHtml(text) {
+	        return String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+	    },
 
 	    escapeAttr(text) {
 	        return String(text).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');

@@ -7,6 +7,13 @@ defined('ABSPATH') || exit;
  * Pure Gemini model-name and provider-error classification rules.
  */
 class GeminiModelRules {
+    /** A model id is placed in a URL path: letters, digits, dot, dash and underscore only. */
+    public static function assertValidModelName(string $model): void {
+        if (!preg_match('/^[A-Za-z0-9._-]+$/D', $model) || str_contains($model, '..')) {
+            throw new \InvalidArgumentException('Invalid Gemini model name.');
+        }
+    }
+
     /** Google's recommendation for new projects (models page, 2026-11). */
     public const RECOMMENDED_MODEL = 'gemini-3.8-flash';
     /** Fastest, cheapest current model, for simple high-volume work. */

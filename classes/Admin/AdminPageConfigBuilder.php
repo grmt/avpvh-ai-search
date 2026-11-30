@@ -68,7 +68,7 @@ class AdminPageConfigBuilder {
         $activeTab = $this->getActiveTab();
         $cacheContext = $this->buildCacheContext($provider);
         $guardContext = $this->buildPluginUpdateGuardContext();
-        $panelContext = $this->buildPanelContext($provider, $cacheContext, $guardContext);
+        $panelContext = $this->buildPanelContext($provider, $cacheContext, $guardContext, $activeTab);
         $workspaceContext = $this->buildWorkspaceContext();
 
         $result = array_merge(
@@ -332,13 +332,22 @@ class AdminPageConfigBuilder {
      * @param array<string,mixed> $guardContext
      * @return array<string,mixed>
      */
-    private function buildPanelContext(AIProviderInterface $provider, array $cacheContext, array $guardContext): array {
-        $providerHasStoreCache = !empty($cacheContext['providerHasStoreCache']);
+    private function buildPanelContext(AIProviderInterface $provider, array $cacheContext, array $guardContext, string $activeTab): array {
+        // Only the open tab's lists are built now; the others load in the
+        // background when their tab is opened, so the page appears quickly.
+        $providerHasStoreCache = !empty($cacheContext['providerHasStoreCache']) && $activeTab === 'stores';
+        $renderDocuments = !empty($cacheContext['hasReferencedDocumentCache']) && $activeTab === 'documents';
+        $renderConversations = $activeTab === 'conversations';
         $pluginUpdateGuardActive = !empty($guardContext['pluginUpdateGuardActive']);
         $documentsApiStatus = $this->buildDocumentsApiStatus($provider);
 
         return [
-            'conversationsHtml' => AdminPageSupport::captureHtml($this->renderConversationsTable),
+            'referencedDocumentsRendered' => $renderDocuments,
+            'geminiStoresRendered' => $providerHasStoreCache,
+            'conversationsRendered' => $renderConversations,
+            'conversationsHtml' => $renderConversations
+                ? AdminPageSupport::captureHtml($this->renderConversationsTable)
+                : '<p>Loading chats...</p>',
             'documentsApiStatusColor' => $documentsApiStatus['color'],
             'documentsApiStatusLabel' => $documentsApiStatus['label'],
             'documentsApiStatusMessage' => $documentsApiStatus['message'],
@@ -349,7 +358,7 @@ class AdminPageConfigBuilder {
                 $pluginUpdateGuardActive ? 'AV-PvH AI Search is updating. Gemini Stores will be available again in a moment.' : 'Loading Gemini stores...'
             ),
             'referencedDocumentsHtml' => AdminPageSupport::renderPanelHtml(
-                !empty($cacheContext['hasReferencedDocumentCache']),
+                $renderDocuments,
                 $this->renderReferencedDocumentsTable,
                 $pluginUpdateGuardActive ? 'AV-PvH AI Search is updating. Files will be available again in a moment.' : 'Loading referenced documents...'
             ),

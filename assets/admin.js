@@ -1357,6 +1357,13 @@ return;
 								refreshGeminiStores('', { keepOverlay: false });
 						}
 				}
+				if (tab === 'conversations') {
+						const $conversationsContainer = $('#geweb-conversations-container');
+						if ($conversationsContainer.length && String($conversationsContainer.attr('data-needs-refresh') || '0') === '1') {
+								showAdminLoadingOverlay('Loading Chats…');
+								refreshConversations('', { keepOverlay: false });
+						}
+				}
 				if (globalThis.history?.replaceState) {
 						const url = new URL(globalThis.location.href);
 						url.searchParams.set('page', 'geweb-ai-search');
@@ -2463,7 +2470,7 @@ return;
 								return;
 						}
 
-						$container.html(response.data.html);
+						$container.html(response.data.html).attr('data-needs-refresh', '0');
 						prepareConversationsTableSearch();
 							const suffix = buildCountSuffix(response.data.count, 'chat', 'chats');
 						$status.text('Last refreshed: ' + (response.data.refreshed_at || 'just now') + suffix);

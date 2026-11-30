@@ -32,6 +32,23 @@ test.describe('Admin settings', () => {
 		expect(errors, 'uncaught JavaScript errors').toEqual([]);
 	});
 
+	test('other tabs load their lists when opened, not with the page', async ({ page }) => {
+		const errors = collectPageErrors(page);
+		await page.goto(`${ADMIN_PAGE}&geweb_tab=general`);
+
+		// Built later: the containers start empty and ask to be loaded.
+		for (const id of ['geweb-referenced-documents-container', 'geweb-conversations-container']) {
+			await expect(page.locator(`#${id}`)).toHaveAttribute('data-needs-refresh', '1');
+		}
+
+		await page.locator('.nav-tab-wrapper [data-geweb-tab="documents"]').click();
+		await expect(page.locator('#geweb-referenced-documents-container')).toHaveAttribute('data-needs-refresh', '0', { timeout: 60_000 });
+		await page.locator('.nav-tab-wrapper [data-geweb-tab="conversations"]').click();
+		await expect(page.locator('#geweb-conversations-container')).toHaveAttribute('data-needs-refresh', '0', { timeout: 60_000 });
+		await expect(page.locator('#geweb-conversations-container')).not.toContainText('Loading chats...');
+		expect(errors, 'uncaught JavaScript errors').toEqual([]);
+	});
+
 	test('a stale save is refused with 409 and can be retried', async ({ page, baseURL }) => {
 		test.skip(!allowsWrites(baseURL), 'changes settings; only on local sites or with E2E_ALLOW_WRITES=1');
 

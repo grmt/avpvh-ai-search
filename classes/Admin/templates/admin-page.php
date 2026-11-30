@@ -800,7 +800,7 @@ $fieldHelper = new \Geweb\AISearch\AdminSettingFieldHelper();
                         <?php endif; ?>
                     </p>
                 <?php endif; ?>
-                <div id="geweb-referenced-documents-container" data-needs-refresh="<?php echo $hasReferencedDocumentCache ? '0' : '1'; ?>" style="margin-top:16px;">
+                <div id="geweb-referenced-documents-container" data-needs-refresh="<?php echo !empty($referencedDocumentsRendered) ? '0' : '1'; ?>" style="margin-top:16px;">
                     <?php echo $referencedDocumentsHtml; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- admin panel HTML built by this plugin's own escaped renderers. ?>
                 </div>
             </div>
@@ -874,7 +874,7 @@ $fieldHelper = new \Geweb\AISearch\AdminSettingFieldHelper();
                         </span>
                     </p>
                     <p id="geweb-gemini-stores-error" class="description" style="color:<?php echo esc_attr((string) $statusColorError); ?>;<?php echo $providerStoreError !== '' ? '' : ' display:none;'; ?>"><?php echo esc_html((string) $providerStoreError); ?></p>
-                    <div id="geweb-gemini-stores-container" data-needs-refresh="<?php echo $providerHasStoreCache ? '0' : '1'; ?>" style="margin-top:16px;">
+                    <div id="geweb-gemini-stores-container" data-needs-refresh="<?php echo !empty($geminiStoresRendered) ? '0' : '1'; ?>" style="margin-top:16px;">
                         <?php echo $geminiStoresHtml; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- admin panel HTML built by this plugin's own escaped renderers. ?>
                     </div>
                     <?php echo $geminiStoreDocumentsPanelHtml; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- admin panel HTML built by this plugin's own escaped renderers. ?>
@@ -896,7 +896,7 @@ $fieldHelper = new \Geweb\AISearch\AdminSettingFieldHelper();
                     </p>
                 </div>
                 <div style="margin-top:16px;">
-                    <div id="geweb-conversations-container">
+                    <div id="geweb-conversations-container" data-needs-refresh="<?php echo !empty($conversationsRendered) ? '0' : '1'; ?>">
                         <?php echo $conversationsHtml; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- admin panel HTML built by this plugin's own escaped renderers. ?>
                     </div>
                 </div>

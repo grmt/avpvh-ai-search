@@ -32,7 +32,7 @@ class AdminSetupChecklist {
         return [
             self::buildApiKeyItem($hasValidApiKey, $apiState, $workspaceId),
             self::buildStoreItem($storeEnabled, $hasValidApiKey, $workspaceId),
-            self::buildFrontendSharingItem($shareWithFrontend, $workspaceId),
+            self::buildFrontendSharingItem($shareWithFrontend, (string) ($context['frontendSharingWorkspaceId'] ?? $workspaceId)),
             self::buildPostTypesItem(!empty($postTypes), $workspaceId),
             self::buildReferencedDocumentsItem($includeReferenced, $workspaceId),
         ];
@@ -54,13 +54,17 @@ class AdminSetupChecklist {
         }
 
         $hasValidApiKey = is_array($connectionStatus) && (($connectionStatus['status'] ?? '') === 'ok');
+        // Frontend access is set per workspace: check all of them, and point to
+        // the first one that still has it off.
+        $workspacesWithoutAccess = FrontendAiAccess::getWorkspacesWithoutFrontendAccess();
 
         return self::buildFromContext([
             'activeWorkspaceId' => UserScope::getCurrentWorkspaceId(),
             'connectionStatus' => $connectionStatus,
             'hasValidSavedApiKey' => $hasValidApiKey,
             'storeEnabled' => $storeEnabled,
-            'shareGeminiConfigWithFrontend' => FrontendAiAccess::isSharedGeminiConfigEnabled(),
+            'shareGeminiConfigWithFrontend' => $workspacesWithoutAccess === [],
+            'frontendSharingWorkspaceId' => (string) ($workspacesWithoutAccess[0] ?? ''),
             'postTypes' => get_option('geweb_aisearch_post_types', []),
             'includeReferencedDocuments' => get_option('geweb_aisearch_include_referenced_documents', '0') === '1',
         ]);
@@ -225,12 +229,16 @@ class AdminSetupChecklist {
      * @return array<string,mixed>
      */
     private static function buildFrontendSharingItem(bool $shareWithFrontend, string $workspaceId): array {
+        $workspaceName = $workspaceId !== '' ? (string) (((new WorkspaceRegistry())->getWorkspaceDefinitions()[$workspaceId] ?? [])['name'] ?? $workspaceId) : '';
         return [
             'id' => 'frontend_sharing',
-            'label' => __('Frontend user access', 'avpvh-ai-search'),
+            'label' => $workspaceName !== ''
+                /* translators: %s: workspace name */
+                ? sprintf(__('Frontend user access (%s)', 'avpvh-ai-search'), $workspaceName)
+                : __('Frontend user access', 'avpvh-ai-search'),
             'done' => $shareWithFrontend,
             'severity' => 'required',
-            'summary' => __('Non-admin visitors currently receive HTTP 403 until Gemini search configuration is shared with frontend users.', 'avpvh-ai-search'),
+            'summary' => __('Members other than administrators cannot use the AI search until "Share Gemini search configuration with frontend users" is on for their workspace.', 'avpvh-ai-search'),
             'action_label' => __('Enable frontend sharing', 'avpvh-ai-search'),
             'url' => self::buildSettingsUrl('general', $workspaceId, 'geweb-setting-frontend-sharing'),
         ];

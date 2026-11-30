@@ -107,6 +107,19 @@ class UserScope {
      * @param mixed $default
      * @return mixed
      */
+    /**
+     * A setting as one given workspace sees it (its own value, else the general one).
+     *
+     * @param mixed $default
+     * @return mixed
+     */
+    public static function getWorkspaceConfigOptionFor(string $baseOptionName, string $workspaceId, $default = false) {
+        $workspaceOptionName = self::buildScopedOptionName($baseOptionName, self::WORKSPACE_CONFIG_SCOPE_PREFIX . '_' . $workspaceId);
+        return $workspaceId !== '' && self::optionExists($workspaceOptionName)
+            ? get_option($workspaceOptionName, $default)
+            : get_option($baseOptionName, $default);
+    }
+
     public static function getWorkspaceConfigOption(string $baseOptionName, $default = false) {
         $workspaceOptionName = self::getWorkspaceConfigOptionName($baseOptionName);
         if ($workspaceOptionName !== $baseOptionName && self::optionExists($workspaceOptionName)) {

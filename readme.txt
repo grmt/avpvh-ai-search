@@ -2,7 +2,7 @@
 Contributors: grmt
 Tags: search, ai, gemini, artificial intelligence, semantic search
 Requires at least: 7.1
-Tested up to: 6.9
+Tested up to: 7.1
 Requires PHP: 8.4
 Stable tag: 3.0.8
 License: GPLv2 or later

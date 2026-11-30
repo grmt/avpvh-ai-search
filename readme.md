@@ -73,6 +73,8 @@ The search and AI chat are for logged-in members only; visitors get "Log in to u
 
 Chats are personal. In the chat list, a member can share a chat with any group (workspace) they belong to; the chat then appears under "Shared with my groups" for the other members of that group. Opening a shared chat shows it as a new chat of your own: a question you ask continues your copy, never the owner's chat. Unsharing or deleting a chat removes it for the group at once.
 
+Letters from chats: in the chat list, "Write a letter" lets a member select their own chats and chats shared with their groups, and describe the document they need (for example "Write a letter to the trustee about the outstanding claims"). The AI writes it from those chats and the document passages behind their answers, citing them as [1], [2] …, and publishes it as a page in the chosen group's workspace, with the cited passages as references. On that page, "E-mail with documents" downloads a draft (.eml) that opens in Outlook, Apple Mail or Thunderbird with the cited files attached (up to 20 MB; larger files stay links), "Word document" downloads a .docx with clickable citations and references, and "PDF (print)" prints the page or saves it as PDF.
+
 Pages that belong to a workspace are for that workspace's members: other users and visitors get "not found" on the website, in lists and search, and through the REST API. Administrators see all pages.
 
 In the chat archive, "internal" chats are readable by every logged-in user and "private" chats only by users who may read private posts and pages.

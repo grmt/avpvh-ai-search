@@ -3472,6 +3472,113 @@ return;
 			}
 		},
 
+		letterRefKey(ref) {
+			return `${ref.owner_id}:${ref.conversation_id}`;
+		},
+
+		renderLetterToolbar() {
+			if (!this.getShareWorkspaces().length) {
+				return;
+			}
+			const label = this.letterMode ? t('letterClose', 'Close letter') : `✉ ${t('letterStart', 'Write a letter')}`;
+			const $button = $('<button type="button" class="geweb-ai-letter-toggle"></button>').text(label)
+				.attr('aria-pressed', this.letterMode ? 'true' : 'false');
+			$button.on('click', () => {
+				this.letterMode = !this.letterMode;
+				this.letterSelection = new Map();
+				this.renderConversationOverview();
+			});
+			const $toolbar = $('<div class="geweb-ai-letter-toolbar"></div>').append($button);
+			if (this.letterMode) {
+				$toolbar.append($('<p class="geweb-ai-letter-hint"></p>').text(t('letterHint', 'Select the chats to use, then describe the letter below.')));
+			}
+			this.$conversationOverview.append($toolbar);
+		},
+
+		decorateLetterSelection($item, ref) {
+			if (!this.letterMode) {
+				return;
+			}
+			const selected = (this.letterSelection || new Map()).has(this.letterRefKey(ref));
+			$item.addClass('is-letter-selectable').toggleClass('is-letter-selected', selected).attr('aria-pressed', selected ? 'true' : 'false');
+			$item.prepend($('<span class="geweb-ai-letter-check" aria-hidden="true"></span>').text(selected ? '☑' : '☐'));
+		},
+
+		toggleLetterSelection(ref, $item) {
+			this.letterSelection = this.letterSelection || new Map();
+			const key = this.letterRefKey(ref);
+			if (this.letterSelection.has(key)) {
+				this.letterSelection.delete(key);
+			} else if (this.letterSelection.size < 20) {
+				this.letterSelection.set(key, ref);
+			}
+			const selected = this.letterSelection.has(key);
+			$item.toggleClass('is-letter-selected', selected).attr('aria-pressed', selected ? 'true' : 'false');
+			$item.find('.geweb-ai-letter-check').text(selected ? '☑' : '☐');
+			this.syncLetterComposer();
+		},
+
+		renderLetterComposer() {
+			if (!this.letterMode) {
+				return;
+			}
+			const $panel = $('<div class="geweb-ai-letter-composer"></div>');
+			$panel.append($('<p class="geweb-ai-letter-count"></p>'));
+			const $instruction = $('<textarea class="geweb-ai-letter-instruction" rows="4" maxlength="4000"></textarea>')
+				.attr({ placeholder: t('letterPlaceholder', 'E.g. Write a letter to the trustee about the outstanding claims, based on these chats.'), 'aria-label': t('letterInstruction', 'Letter instruction') })
+				.val(this.letterInstruction || '');
+			$instruction.on('input', () => {
+				this.letterInstruction = String($instruction.val() || '');
+				this.syncLetterComposer();
+			});
+			const $group = $('<select class="geweb-ai-letter-group"></select>').attr('aria-label', t('letterGroup', 'Publish for group'));
+			this.getShareWorkspaces().forEach((workspace) => {
+				$group.append($('<option></option>').val(String(workspace.id)).text(`${t('letterGroup', 'Publish for group')}: ${workspace.name}`));
+			});
+			const $create = $('<button type="button" class="geweb-ai-letter-create"></button>').text(t('letterCreate', 'Create letter'));
+			$create.on('click', () => {
+				void this.submitLetter($instruction, $group, $create, $panel.find('.geweb-ai-letter-status'));
+			});
+			$panel.append($instruction, $group, $create, $('<p class="geweb-ai-letter-status" role="status"></p>'));
+			this.$conversationOverview.append($panel);
+			this.syncLetterComposer();
+		},
+
+		syncLetterComposer() {
+			const count = (this.letterSelection || new Map()).size;
+			this.$conversationOverview.find('.geweb-ai-letter-count').text(`${count} ${t('letterSelected', 'chats selected')}`);
+			this.$conversationOverview.find('.geweb-ai-letter-create')
+				.prop('disabled', count === 0 || String(this.letterInstruction || '').trim() === '' || Boolean(this.letterBusy));
+		},
+
+		async submitLetter($instruction, $group, $create, $status) {
+			this.letterBusy = true;
+			this.syncLetterComposer();
+			$status.text(t('letterWorking', 'Writing the letter… this can take a minute.'));
+			try {
+				const response = await this.requestFrontendConversation('geweb_create_chat_letter', {
+					instruction: String($instruction.val() || ''),
+					workspace_id: String($group.val() || ''),
+					chats: Array.from(this.letterSelection.values())
+				});
+				const url = response?.success ? String(response.data?.url || '') : '';
+				if (!/^https?:\/\//i.test(url)) {
+					$status.text(String(response?.data?.message || t('letterFailed', 'The letter could not be written.')));
+					return;
+				}
+				$status.empty().append(
+					document.createTextNode(`${t('letterReady', 'The letter is ready:')} `),
+					$('<a target="_blank" rel="noopener"></a>').attr('href', url).text(t('letterOpen', 'Open letter'))
+				);
+				globalThis.open(url, '_blank', 'noopener');
+			} catch (error) {
+				$status.text(String(error?.responseJSON?.data?.message || t('letterFailed', 'The letter could not be written.')));
+			} finally {
+				this.letterBusy = false;
+				this.syncLetterComposer();
+			}
+		},
+
 		buildShareControls(entry) {
 			const workspaces = this.getShareWorkspaces();
 			if (!workspaces.length) {
@@ -3511,7 +3618,13 @@ return;
 					.attr({ title: `${summaryLabel} (${byline})`, 'aria-label': `${summaryLabel} (${byline})` });
 				$item.append($('<div class="geweb-ai-overview-role"></div>').text(byline));
 				$item.append($('<div class="geweb-ai-overview-preview"></div>').text(summaryLabel));
+				const letterRef = { owner_id: entry.ownerId, conversation_id: entry.id, workspace_id: entry.workspaceId };
+				this.decorateLetterSelection($item, letterRef);
 				$item.on('click', () => {
+					if (this.letterMode) {
+						this.toggleLetterSelection(letterRef, $item);
+						return;
+					}
 					void this.loadSharedConversation(entry);
 				});
 				$section.append($item);
@@ -3564,10 +3677,12 @@ return;
 
 			this.$conversationOverview.empty();
 			this.conversationOverviewRenderedCount = 0;
+			this.renderLetterToolbar();
 
 			if (!this.conversationArchive.length) {
 				this.$conversationOverview.append($('<p class="geweb-ai-empty-panel"></p>').text(t('noChatsYet', 'No chats yet.')));
 				this.renderSharedConversationOverview();
+				this.renderLetterComposer();
 				return;
 			}
 
@@ -3575,6 +3690,7 @@ return;
 
 			this.renderMoreConversationOverviewItems();
 			this.renderSharedConversationOverview();
+			this.renderLetterComposer();
 			this.normalizeWorkspaceControlTitles(this.$conversationOverview);
 		},
 
@@ -3626,7 +3742,12 @@ return;
 				if ($shareControls) {
 					$item.append($shareControls);
 				}
+				this.decorateLetterSelection($item, { owner_id: 0, conversation_id: entry.id, workspace_id: '' });
 				$item.on('click', async () => {
+					if (this.letterMode) {
+						this.toggleLetterSelection({ owner_id: 0, conversation_id: entry.id, workspace_id: '' }, $item);
+						return;
+					}
 					const loaded = await this.loadConversation(entry.id);
 					if (loaded && GewebModal.isMobileWorkspaceNavigationActive()) {
 						GewebModal.setMobileWorkspacePane('main', { focusPane: true });

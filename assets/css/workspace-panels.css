@@ -1520,3 +1520,58 @@
         display: none !important;
     }
 }
+.geweb-ai-letter-toolbar {
+    margin: 0 0 10px;
+}
+.geweb-ai-letter-toggle,
+.geweb-ai-letter-create {
+    border: 1px solid #2271b1;
+    border-radius: 4px;
+    background: #f0f6fc;
+    color: #135e96;
+    font-size: 13px;
+    padding: 4px 10px;
+    cursor: pointer;
+}
+.geweb-ai-letter-create:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.geweb-ai-letter-hint,
+.geweb-ai-letter-count,
+.geweb-ai-letter-status {
+    margin: 6px 0;
+    font-size: 12px;
+    color: #50575e;
+}
+.geweb-ai-overview-item.is-letter-selectable {
+    position: relative;
+    padding-left: 28px;
+}
+.geweb-ai-letter-check {
+    position: absolute;
+    left: 8px;
+    top: 10px;
+    font-size: 14px;
+}
+.geweb-ai-overview-item.is-letter-selected {
+    border-color: #2271b1;
+    background: #f0f6fc;
+}
+.geweb-ai-letter-composer {
+    position: sticky;
+    bottom: 0;
+    margin-top: 12px;
+    padding: 10px;
+    border-top: 1px solid #dcdcde;
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.geweb-ai-letter-instruction,
+.geweb-ai-letter-group {
+    width: 100%;
+    box-sizing: border-box;
+    font-size: 13px;
+}

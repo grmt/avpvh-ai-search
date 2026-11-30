@@ -77,6 +77,13 @@ if (!function_exists('get_the_excerpt')) { function get_the_excerpt($post = null
 if (!function_exists('wp_trim_words')) { function wp_trim_words(string $text, int $words = 55): string { return implode(' ', array_slice(explode(' ', $text), 0, $words)); } }
 if (!function_exists('wp_send_json_success')) { function wp_send_json_success($data = null, int $status = 200): never { $GLOBALS['security_json'] = $data; throw new RuntimeException('JSON success', $status); } }
 
+if (!class_exists('WP_User')) {
+    class WP_User {
+        public function __construct(public int $ID = 0, public string $display_name = '') {}
+    }
+}
+if (!function_exists('get_userdata')) { function get_userdata(int $id) { return $id > 0 ? new WP_User($id, 'User ' . $id) : false; } }
+if (!function_exists('get_locale')) { function get_locale(): string { return $GLOBALS['security_locale'] ?? 'en_US'; } }
 class WP_REST_Request {
     public function __construct(private array $params = []) {}
     public function get_param(string $name) { return $this->params[$name] ?? null; }

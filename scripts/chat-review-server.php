@@ -10,6 +10,14 @@ if (PHP_SAPI !== 'cli-server') {
     exit;
 }
 
+// DNS rebinding: a page on another site can resolve its own name to 127.0.0.1,
+// but cannot change the Host header it sends. Serve local host names only.
+$geweb_chat_review_host = strtolower((string) preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? '')));
+if (!in_array($geweb_chat_review_host, ['127.0.0.1', 'localhost', '[::1]'], true)) {
+    http_response_code(421);
+    exit;
+}
+
 const GEWEB_CHAT_REVIEW_MAX_RESULTS = 100;
 
 function geweb_chat_review_root(): string {

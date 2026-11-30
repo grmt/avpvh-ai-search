@@ -1,6 +1,12 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+
 /**
  * Validates AV-PvH File List integration and legacy Simple File List fallback.
  */
@@ -58,6 +64,9 @@ function has_shortcode(string $content, string $tag): bool {
 }
 function maybe_unserialize($data) {
     return $data;
+}
+function is_serialized($data): bool {
+    return is_string($data) && preg_match('/^([adObis]:|N;)/', $data) === 1;
 }
 function get_option(string $name, $default = false) {
     return array_key_exists($name, $GLOBALS['test_options']) ? $GLOBALS['test_options'][$name] : $default;
@@ -146,6 +155,7 @@ class FakeWpdb {
 define('ARRAY_A', 'ARRAY_A');
 $GLOBALS['wpdb'] = new FakeWpdb();
 
+require_once __DIR__ . '/../classes/Indexing/ReferencedAttachmentResolver.php';
 require_once __DIR__ . '/../classes/Documents/SimpleFileListSupportHelpersTrait.php';
 require_once __DIR__ . '/../classes/Documents/SimpleFileListSupport.php';
 require_once __DIR__ . '/../classes/Documents/SimpleFileListNiceNameUpdater.php';

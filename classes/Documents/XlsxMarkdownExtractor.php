@@ -16,6 +16,7 @@ class XlsxMarkdownExtractionException extends \RuntimeException {}
  * Extracts basic worksheet content from .xlsx files into Markdown.
  */
 class XlsxMarkdownExtractor {
+    private const MESSAGE_ENTRY_TOO_LARGE = 'Spreadsheet entry exceeds the uncompressed size limit.';
     private const MAX_XML_BYTES = 10 * 1024 * 1024;
     private const MAX_TOTAL_XML_BYTES = 20 * 1024 * 1024;
     private const MAX_ARCHIVE_ENTRIES = 2048;
@@ -147,7 +148,7 @@ class XlsxMarkdownExtractor {
         $archive = $this->openPharArchive($filePath);
         $entry = $archive[$entryPath];
         if ($entry->getSize() > self::MAX_XML_BYTES) {
-            throw new XlsxMarkdownExtractionException('Spreadsheet entry exceeds the uncompressed size limit.');
+            throw new XlsxMarkdownExtractionException(self::MESSAGE_ENTRY_TOO_LARGE);
         }
         $reader = $entry->openFile('r');
         $contents = '';
@@ -202,7 +203,7 @@ class XlsxMarkdownExtractor {
         for ($index = 0; $index < $archive->numFiles; $index++) {
             $stat = $archive->statIndex($index);
             if ($stat === false || $stat['size'] > self::MAX_XML_BYTES) {
-                throw new XlsxMarkdownExtractionException('Spreadsheet entry exceeds the uncompressed size limit.');
+                throw new XlsxMarkdownExtractionException(self::MESSAGE_ENTRY_TOO_LARGE);
             }
             $total += $stat['size'];
             if ($total > self::MAX_TOTAL_XML_BYTES) {
@@ -219,7 +220,7 @@ class XlsxMarkdownExtractor {
         try {
             $stat = $archive->statName($entryPath);
             if ($stat === false || $stat['size'] > self::MAX_XML_BYTES) {
-                throw new XlsxMarkdownExtractionException('Spreadsheet entry exceeds the uncompressed size limit.');
+                throw new XlsxMarkdownExtractionException(self::MESSAGE_ENTRY_TOO_LARGE);
             }
             $contents = $archive->getFromName($entryPath, self::MAX_XML_BYTES + 1);
         } finally {

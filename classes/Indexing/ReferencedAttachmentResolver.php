@@ -7,16 +7,20 @@ defined('ABSPATH') || exit;
  * Resolves locally referenced attachment links from post content.
  */
 class ReferencedAttachmentResolver {
+    private const MIME_OLE = 'application/x-ole-storage';
+    private const MIME_CDF = 'application/CDFV2';
+    private const MIME_ZIP = 'application/zip';
+    private const MIME_TEXT = 'text/plain';
     private const ALLOWED_MIME_TYPES = [
         'pdf' => ['application/pdf'],
-        'doc' => ['application/msword', 'application/x-ole-storage', 'application/CDFV2'],
-        'xls' => ['application/vnd.ms-excel', 'application/x-ole-storage', 'application/CDFV2'],
-        'ppt' => ['application/vnd.ms-powerpoint', 'application/x-ole-storage', 'application/CDFV2'],
-        'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'],
-        'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip'],
-        'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip'],
-        'txt' => ['text/plain'], 'md' => ['text/plain', 'text/markdown'],
-        'csv' => ['text/plain', 'text/csv'],
+        'doc' => ['application/msword', self::MIME_OLE, self::MIME_CDF],
+        'xls' => ['application/vnd.ms-excel', self::MIME_OLE, self::MIME_CDF],
+        'ppt' => ['application/vnd.ms-powerpoint', self::MIME_OLE, self::MIME_CDF],
+        'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', self::MIME_ZIP],
+        'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', self::MIME_ZIP],
+        'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', self::MIME_ZIP],
+        'txt' => [self::MIME_TEXT], 'md' => [self::MIME_TEXT, 'text/markdown'],
+        'csv' => [self::MIME_TEXT, 'text/csv'],
         'jpg' => ['image/jpeg'], 'jpeg' => ['image/jpeg'], 'png' => ['image/png'],
         'gif' => ['image/gif'], 'webp' => ['image/webp'], 'tif' => ['image/tiff'], 'tiff' => ['image/tiff'],
     ];
@@ -57,26 +61,18 @@ class ReferencedAttachmentResolver {
         $uploads = wp_get_upload_dir();
         $baseUrl = (string) ($uploads['baseurl'] ?? '');
         $baseDir = (string) ($uploads['basedir'] ?? '');
-        if ($url === '' || $baseUrl === '' || $baseDir === '') {
-            return null;
-        }
-
         $normalizedUrl = self::normalizeReferencedUrl($url);
-        $filePath = self::resolveUploadsPathFromUrl($normalizedUrl, $baseUrl, $baseDir);
+        $filePath = $url !== '' && $baseUrl !== '' && $baseDir !== ''
+            ? self::resolveUploadsPathFromUrl($normalizedUrl, $baseUrl, $baseDir)
+            : null;
         if ($filePath === null) {
             return null;
         }
-        if (!is_file($filePath)) {
-            // Missing links are display-only: never expose an uploadable path.
-            return [
-                'file_path' => '',
-                'file_url' => $normalizedUrl,
-                'display_name' => basename($filePath),
-                'broken_reference' => '1',
-            ];
-        }
 
-        return ['file_path' => $filePath, 'file_url' => $normalizedUrl];
+        // Missing links are display-only: never expose an uploadable path.
+        return is_file($filePath)
+            ? ['file_path' => $filePath, 'file_url' => $normalizedUrl]
+            : ['file_path' => '', 'file_url' => $normalizedUrl, 'display_name' => basename($filePath), 'broken_reference' => '1'];
     }
 
     /**
@@ -152,33 +148,39 @@ class ReferencedAttachmentResolver {
     }
 
     private static function resolveUploadsPathFromUrl(string $normalizedUrl, string $baseUrl, string $baseDir): ?string {
-        $urlPrefix = rtrim($baseUrl, '/') . '/';
-        if (!str_starts_with($normalizedUrl, $urlPrefix)) {
-            return null;
-        }
-
-        $relativePath = rawurldecode(substr($normalizedUrl, strlen($urlPrefix)));
-        if (str_contains($relativePath, "\0") || str_contains($relativePath, '\\')
-            || preg_match('#(^|/)(private|\.[^/]*)(/|$)#i', $relativePath)) {
-            return null;
-        }
-
+        $relativePath = self::extractSafeRelativeUploadPath($normalizedUrl, $baseUrl);
         $realBase = realpath($baseDir);
-        $candidate = $baseDir . DIRECTORY_SEPARATOR . $relativePath;
-        $filePath = realpath($candidate) ?: self::resolveMissingFilePath($candidate);
-        if ($realBase === false || $filePath === null) {
-            return null;
+        $filePath = null;
+        if ($relativePath !== null && $realBase !== false) {
+            $candidate = $baseDir . DIRECTORY_SEPARATOR . $relativePath;
+            $filePath = realpath($candidate) ?: self::resolveMissingFilePath($candidate);
         }
-        $prefix = rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-        if (!str_starts_with($filePath, $prefix) || self::isPrivatePath($filePath, $prefix)) {
+        $prefix = $realBase !== false ? rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR : '';
+        if ($filePath === null || !str_starts_with($filePath, $prefix) || self::isPrivatePath($filePath, $prefix)) {
             return null;
         }
 
+        return self::isAcceptableReferencedPath($filePath) ? $filePath : null;
+    }
+
+    /** The decoded path below the uploads URL, or null for anything that is not a plain path there. */
+    private static function extractSafeRelativeUploadPath(string $normalizedUrl, string $baseUrl): ?string {
+        $urlPrefix = rtrim($baseUrl, '/') . '/';
+        $relativePath = str_starts_with($normalizedUrl, $urlPrefix)
+            ? rawurldecode(substr($normalizedUrl, strlen($urlPrefix)))
+            : null;
+        $unsafe = $relativePath === null || str_contains($relativePath, "\0") || str_contains($relativePath, '\\')
+            || preg_match('#(^|/)(private|\.[^/]*)(/|$)#i', $relativePath) === 1;
+        return $unsafe ? null : $relativePath;
+    }
+
+    /** An existing file of an allowed type, or a missing file with an allowed extension. */
+    private static function isAcceptableReferencedPath(string $filePath): bool {
         if (is_file($filePath)) {
-            return self::isSupportedReferencedFilePath($filePath) ? $filePath : null;
+            return self::isSupportedReferencedFilePath($filePath);
         }
         $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
-        return !file_exists($filePath) && isset(self::ALLOWED_MIME_TYPES[$extension]) ? $filePath : null;
+        return !file_exists($filePath) && isset(self::ALLOWED_MIME_TYPES[$extension]);
     }
 
     private static function resolveMissingFilePath(string $candidate): ?string {

@@ -58,7 +58,7 @@ function wp_remote_retrieve_response_code(array $response): int { return $respon
 function wp_remote_retrieve_body(array $response): string { return $response['body']; }
 function wp_update_post(array $payload, bool $error = false): int { return $payload['ID']; }
 function is_wp_error($value): bool { return false; }
-function get_permalink($post): string { return 'https://example.test/?p=' . (is_int($post) ? $post : $post->ID); }
+function get_permalink($post = 0): string { return 'https://example.test/?p=' . (is_int($post) ? $post : $post->ID); }
 function get_the_title($post = 0): string { return 'Page ' . (is_int($post) ? $post : $post->ID); }
 function get_edit_post_link($id = 0, string $context = 'display'): string { return '/edit/' . (int) $id; }
 

@@ -82,7 +82,7 @@ class Encryption {
         $key = base64_decode($encoded, true);
         if ($key === false || strlen($key) !== SODIUM_CRYPTO_SECRETBOX_KEYBYTES) {
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain text configuration error, escaped by its caller.
-            throw new \RuntimeException('GEWEB_AISEARCH_ENCRYPTION_KEY must be a base64-encoded 32-byte key.');
+            throw new \UnexpectedValueException('GEWEB_AISEARCH_ENCRYPTION_KEY must be a base64-encoded 32-byte key.');
         }
         return $key;
     }

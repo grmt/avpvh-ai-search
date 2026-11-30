@@ -146,6 +146,15 @@ class GeminiVisionClient {
     /**
      * @return array<string,mixed>
      */
+    /** The API key and the file go to this URL: only Google's own upload host over https. */
+    public static function assertGoogleUploadUrl(string $uploadUrl): void {
+        $uploadParts = wp_parse_url($uploadUrl);
+        if (!is_array($uploadParts) || ($uploadParts['scheme'] ?? '') !== 'https'
+            || strtolower((string) ($uploadParts['host'] ?? '')) !== 'generativelanguage.googleapis.com') {
+            throw new \UnexpectedValueException('Gemini file upload start returned an unexpected upload URL.');
+        }
+    }
+
     private function uploadPromptFile(string $filePath, string $mimeType, string $readErrorMessage): array {
         $fileSize = @filesize($filePath);
         if (!is_int($fileSize) && !is_float($fileSize)) {
@@ -186,12 +195,7 @@ class GeminiVisionClient {
         if ($uploadUrl === '') {
             throw new \Exception('Gemini file upload start returned no upload URL.');
         }
-        // The API key and the file go to this URL: only Google's own upload host.
-        $uploadParts = wp_parse_url($uploadUrl);
-        if (!is_array($uploadParts) || ($uploadParts['scheme'] ?? '') !== 'https'
-            || strtolower((string) ($uploadParts['host'] ?? '')) !== 'generativelanguage.googleapis.com') {
-            throw new \Exception('Gemini file upload start returned an unexpected upload URL.');
-        }
+        self::assertGoogleUploadUrl($uploadUrl);
 
         $content = file_get_contents($filePath);
         if ($content === false) {

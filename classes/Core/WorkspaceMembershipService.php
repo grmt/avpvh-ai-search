@@ -28,7 +28,7 @@ class WorkspaceMembershipService {
     }
 
     /** @param mixed $allowed */
-    public static function authorizeWorkspaceMetaChange($allowed, string $metaKey, int $postId, int $userId): bool {
+    public static function authorizeWorkspaceMetaChange($allowed, string $metaKey, int $postId, int $userId): bool { // NOSONAR - WordPress passes all four filter arguments; only the user decides
         return $userId > 0 && user_can($userId, 'manage_options');
     }
 

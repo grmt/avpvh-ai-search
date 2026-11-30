@@ -32,7 +32,7 @@ class UninstallCleanup {
 
     private static function deleteRemoteStores(): void {
         foreach (self::getOptionNames('geweb_aisearch_gemini_store') as $name) {
-            if (!preg_match('/^geweb_aisearch_gemini_store(__[A-Za-z0-9_]+)?$/D', $name, $matches)) {
+            if (!preg_match('/^geweb_aisearch_gemini_store(__\w+)?$/D', $name, $matches)) {
                 continue;
             }
             try {

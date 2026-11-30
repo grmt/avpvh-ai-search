@@ -23,7 +23,7 @@ class UserScopeGuestCookie {
     private static function read(string $cookieName): string {
         $rawValue = isset($_COOKIE[$cookieName]) ? wp_unslash($_COOKIE[$cookieName]) : '';
         $value = is_string($rawValue) ? trim($rawValue) : '';
-        if (!preg_match('/^([a-f0-9]{32})\.([0-9]{1,12})\.([a-f0-9]{64})$/D', $value, $matches)) {
+        if (!preg_match('/^([a-f0-9]{32})\.(\d{1,12})\.([a-f0-9]{64})$/D', $value, $matches)) {
             return '';
         }
 

@@ -502,11 +502,11 @@ trait SimpleFileListSupportHelpersTrait {
         }
 
         global $wpdb;
-        return array_values(array_unique(array_filter(array_merge(
-            $wpdb->get_col($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($wpdb->prefix . 'eeSFL') . '%')),
-            $wpdb->get_col($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($wpdb->prefix . 'simple_file_list') . '%')),
-            $wpdb->get_col($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($wpdb->prefix . 'eesfl') . '%'))
-        ))));
+        $tables = [];
+        foreach (['eeSFL', 'simple_file_list', 'eesfl'] as $tablePrefix) {
+            $tables = array_merge($tables, $wpdb->get_col($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($wpdb->prefix . $tablePrefix) . '%')));
+        }
+        return array_values(array_unique(array_filter($tables)));
     }
 
     /**

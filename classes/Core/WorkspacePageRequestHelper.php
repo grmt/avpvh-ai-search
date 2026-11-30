@@ -83,14 +83,10 @@ class WorkspacePageRequestHelper {
             return false;
         }
         $status = sanitize_key((string) $value);
-        if ($status === '') {
-            return true;
-        }
-        if (in_array($status, ['publish', 'private'], true) && !current_user_can('publish_pages')) {
-            return false;
-        }
-
-        return in_array($status, ['draft', 'pending', 'private', 'publish'], true);
+        $needsPublishCapability = in_array($status, ['publish', 'private'], true);
+        return $status === ''
+            || (in_array($status, ['draft', 'pending', 'private', 'publish'], true)
+                && (!$needsPublishCapability || current_user_can('publish_pages')));
     }
 
     public function resolveRequestedWorkspaceId(WP_REST_Request $request): string {

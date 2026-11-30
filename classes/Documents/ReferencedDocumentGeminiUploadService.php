@@ -119,6 +119,7 @@ class ReferencedDocumentGeminiUploadService {
         if ($handle === false) {
             throw new ReferencedDocumentException('Could not create a temporary Markdown file.');
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- private temp file, not a site file
         chmod($markdownPath, 0600);
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
         $written = fwrite($handle, $markdown);

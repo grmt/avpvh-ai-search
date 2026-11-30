@@ -134,7 +134,7 @@ final class ChatMeilisearchService {
         $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
         if (!in_array($scheme, ['http', 'https'], true) || empty($parts['host'])
             || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
-            throw new \RuntimeException('Meilisearch URL must be a plain http(s) URL.');
+            throw new \UnexpectedValueException('Meilisearch URL must be a plain http(s) URL.');
         }
         return untrailingslashit(trim($url));
     }
@@ -143,7 +143,7 @@ final class ChatMeilisearchService {
         // Never fall back to the master key for searches.
         $key = (string) get_option('meili_search_key', '');
         if ($key === '') {
-            throw new \RuntimeException('Meilisearch search key is not configured.');
+            throw new \UnexpectedValueException('Meilisearch search key is not configured.');
         }
         return $key;
     }

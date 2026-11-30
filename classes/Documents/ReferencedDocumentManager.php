@@ -98,13 +98,9 @@ class ReferencedDocumentManager {
 
     public function uploadReferencedDocumentByHash(string $fileHash): bool {
         $reference = $this->findReferenceByHash($fileHash);
-        if (!$reference || empty($reference['file_path'])) {
-            error_log('geweb-ai-search: uploadReferencedDocumentByHash could not resolve file hash ' . $fileHash);
-            return false;
-        }
         // Private chats stay out of the shared store that answers every frontend user.
-        if (($reference['chat_visibility'] ?? '') === 'private') {
-            error_log('geweb-ai-search: uploadReferencedDocumentByHash refused a private chat document.');
+        if (!$reference || empty($reference['file_path']) || ($reference['chat_visibility'] ?? '') === 'private') {
+            error_log('geweb-ai-search: uploadReferencedDocumentByHash refused or could not resolve file hash ' . $fileHash);
             return false;
         }
 

@@ -282,6 +282,10 @@ trait SimpleFileListSupportHelpersTrait {
     private function collectReferenceForExpansion(array $reference, array &$expanded, array &$directories): void {
         $filePath = isset($reference['file_path']) ? (string) $reference['file_path'] : '';
         $fileUrl = isset($reference['file_url']) ? (string) $reference['file_url'] : '';
+        if (!empty($reference['broken_reference']) && $fileUrl !== '') {
+            $expanded['broken:' . $fileUrl] = $reference;
+            return;
+        }
         if ($filePath === '' || $fileUrl === '' || !is_readable($filePath)) {
             return;
         }

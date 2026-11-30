@@ -55,6 +55,7 @@ class WP {
         $adminDataAjaxController = new AdminDataAjaxController($this->adminPageSections);
 
         StoreSiteBinding::registerHooks();
+        GuestRateLimiter::registerHooks();
         AdminSetupChecklist::registerHooks();
 
         add_action('admin_menu', [$this, 'adminMenu']);

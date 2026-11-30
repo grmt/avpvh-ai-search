@@ -153,7 +153,7 @@ class GeminiVisionClient {
 
         $fileSize = (int) $fileSize;
         $displayName = basename($filePath);
-        $startUrl = $this->apiUploadBase . '/files?key=' . rawurlencode($this->apiKey);
+        $startUrl = $this->apiUploadBase . '/files';
         $metadata = wp_json_encode(['file' => ['display_name' => $displayName]]);
         if (!is_string($metadata) || $metadata === '') {
             throw new \Exception('Could not encode Gemini file upload metadata.');
@@ -254,7 +254,7 @@ class GeminiVisionClient {
      * @return array<string,mixed>
      */
     private function fetchPromptFile(string $name): array {
-        $url = $this->apiBase . '/' . ltrim($name, '/') . '?key=' . rawurlencode($this->apiKey);
+        $url = $this->apiBase . '/' . ltrim($name, '/');
         $response = wp_remote_get($url, [
             'timeout' => 30,
             'headers' => [
@@ -289,7 +289,7 @@ class GeminiVisionClient {
             return;
         }
 
-        $url = $this->apiBase . '/' . ltrim($name, '/') . '?key=' . rawurlencode($this->apiKey);
+        $url = $this->apiBase . '/' . ltrim($name, '/');
         wp_remote_request($url, [
             'method' => 'DELETE',
             'timeout' => 30,

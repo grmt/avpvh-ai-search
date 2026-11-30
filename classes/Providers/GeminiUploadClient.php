@@ -197,7 +197,7 @@ class GeminiUploadClient {
      * @return array{http_code:int,body:string,elapsed_ms:int}
      */
     private function performMultipartUploadRequest(string $storeName, string $content, string $displayName, string $mimeType, bool $includeMimeTypeMetadata): array {
-        $url = $this->apiUploadBase . '/' . $storeName . ':uploadToFileSearchStore?key=' . $this->apiKey;
+        $url = $this->apiUploadBase . '/' . $storeName . ':uploadToFileSearchStore';
         $boundary = uniqid();
         $metadata = ['displayName' => $displayName];
         if ($includeMimeTypeMetadata) {

@@ -1283,6 +1283,9 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
     private function getReferencedAttachmentPaths(int $postId): array {
         $filePaths = [];
         foreach (ReferencedAttachmentResolver::getReferencedAttachmentEntriesForPost($postId) as $reference) {
+            if (!empty($reference['broken_reference'])) {
+                continue;
+            }
             $filePath = isset($reference['file_path']) ? (string) $reference['file_path'] : '';
             if ($filePath !== '') {
                 $filePaths[$filePath] = $filePath;

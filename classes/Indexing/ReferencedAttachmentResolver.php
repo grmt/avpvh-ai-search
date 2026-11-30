@@ -7,6 +7,20 @@ defined('ABSPATH') || exit;
  * Resolves locally referenced attachment links from post content.
  */
 class ReferencedAttachmentResolver {
+    private const ALLOWED_MIME_TYPES = [
+        'pdf' => ['application/pdf'],
+        'doc' => ['application/msword', 'application/x-ole-storage', 'application/CDFV2'],
+        'xls' => ['application/vnd.ms-excel', 'application/x-ole-storage', 'application/CDFV2'],
+        'ppt' => ['application/vnd.ms-powerpoint', 'application/x-ole-storage', 'application/CDFV2'],
+        'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'],
+        'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip'],
+        'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip'],
+        'txt' => ['text/plain'], 'md' => ['text/plain', 'text/markdown'],
+        'csv' => ['text/plain', 'text/csv'],
+        'jpg' => ['image/jpeg'], 'jpeg' => ['image/jpeg'], 'png' => ['image/png'],
+        'gif' => ['image/gif'], 'webp' => ['image/webp'], 'tif' => ['image/tiff'], 'tiff' => ['image/tiff'],
+    ];
+
     /**
      * Find referenced local attachment entries in post content.
      *
@@ -40,28 +54,29 @@ class ReferencedAttachmentResolver {
      */
     public static function resolveReferencedLocalFilePathFromUrl(string $url): ?array {
         $url = trim($url);
-        $resolved = null;
-
-        if ($url !== '') {
-            $uploads = wp_get_upload_dir();
-            $baseUrl = (string) ($uploads['baseurl'] ?? '');
-            $baseDir = (string) ($uploads['basedir'] ?? '');
-            if ($baseUrl !== '' && $baseDir !== '') {
-                $normalizedUrl = self::normalizeReferencedUrl($url);
-                $filePath = self::resolveUploadsPathFromUrl($normalizedUrl, $baseUrl, $baseDir);
-                if ($filePath !== null) {
-                    $resolved = [
-                        'file_path' => $filePath,
-                        'file_url' => $normalizedUrl,
-                    ];
-                    if (!self::isSupportedReferencedFilePath($filePath)) {
-                        $resolved['broken_reference'] = '1';
-                    }
-                }
-            }
+        $uploads = wp_get_upload_dir();
+        $baseUrl = (string) ($uploads['baseurl'] ?? '');
+        $baseDir = (string) ($uploads['basedir'] ?? '');
+        if ($url === '' || $baseUrl === '' || $baseDir === '') {
+            return null;
         }
 
-        return $resolved;
+        $normalizedUrl = self::normalizeReferencedUrl($url);
+        $filePath = self::resolveUploadsPathFromUrl($normalizedUrl, $baseUrl, $baseDir);
+        if ($filePath === null) {
+            return null;
+        }
+        if (!is_file($filePath)) {
+            // Missing links are display-only: never expose an uploadable path.
+            return [
+                'file_path' => '',
+                'file_url' => $normalizedUrl,
+                'display_name' => basename($filePath),
+                'broken_reference' => '1',
+            ];
+        }
+
+        return ['file_path' => $filePath, 'file_url' => $normalizedUrl];
     }
 
     /**
@@ -86,7 +101,8 @@ class ReferencedAttachmentResolver {
                 $resolved['display_name'] = $label;
             }
 
-            $entries[$resolved['file_path']] = $resolved;
+            $key = $resolved['file_path'] !== '' ? $resolved['file_path'] : 'broken:' . $resolved['file_url'];
+            $entries[$key] = $resolved;
         }
     }
 
@@ -104,7 +120,8 @@ class ReferencedAttachmentResolver {
         foreach ($urls as $url) {
             $resolved = self::resolveReferencedLocalFilePathFromUrl((string) $url);
             if ($resolved !== null) {
-                $entries[$resolved['file_path']] = $resolved;
+                $key = $resolved['file_path'] !== '' ? $resolved['file_path'] : 'broken:' . $resolved['file_url'];
+                $entries[$key] = $resolved;
             }
         }
     }
@@ -135,22 +152,72 @@ class ReferencedAttachmentResolver {
     }
 
     private static function resolveUploadsPathFromUrl(string $normalizedUrl, string $baseUrl, string $baseDir): ?string {
-        if (strpos($normalizedUrl, $baseUrl) !== 0) {
+        $urlPrefix = rtrim($baseUrl, '/') . '/';
+        if (!str_starts_with($normalizedUrl, $urlPrefix)) {
             return null;
         }
 
-        $relativePath = ltrim(substr($normalizedUrl, strlen($baseUrl)), '/');
-        $filePath = wp_normalize_path(trailingslashit($baseDir) . $relativePath);
-        $normalizedBaseDir = wp_normalize_path($baseDir);
-
-        if (strpos($filePath, $normalizedBaseDir) !== 0) {
+        $relativePath = rawurldecode(substr($normalizedUrl, strlen($urlPrefix)));
+        if (str_contains($relativePath, "\0") || str_contains($relativePath, '\\')
+            || preg_match('#(^|/)(private|\.[^/]*)(/|$)#i', $relativePath)) {
             return null;
         }
 
-        return $filePath;
+        $realBase = realpath($baseDir);
+        $candidate = $baseDir . DIRECTORY_SEPARATOR . $relativePath;
+        $filePath = realpath($candidate) ?: self::resolveMissingFilePath($candidate);
+        if ($realBase === false || $filePath === null) {
+            return null;
+        }
+        $prefix = rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        if (!str_starts_with($filePath, $prefix) || self::isPrivatePath($filePath, $prefix)) {
+            return null;
+        }
+
+        if (is_file($filePath)) {
+            return self::isSupportedReferencedFilePath($filePath) ? $filePath : null;
+        }
+        $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        return !file_exists($filePath) && isset(self::ALLOWED_MIME_TYPES[$extension]) ? $filePath : null;
+    }
+
+    private static function resolveMissingFilePath(string $candidate): ?string {
+        if (is_link($candidate) || file_exists($candidate)) {
+            return null;
+        }
+        $suffix = [basename($candidate)];
+        $ancestor = dirname($candidate);
+        while (!is_dir($ancestor)) {
+            if (file_exists($ancestor) || is_link($ancestor) || dirname($ancestor) === $ancestor) {
+                return null;
+            }
+            $suffix[] = basename($ancestor);
+            $ancestor = dirname($ancestor);
+        }
+        $realAncestor = realpath($ancestor);
+        return $realAncestor !== false
+            ? $realAncestor . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, array_reverse($suffix))
+            : null;
+    }
+
+    private static function isPrivatePath(string $filePath, string $prefix): bool {
+        $relative = wp_normalize_path(substr($filePath, strlen($prefix)));
+        if (preg_match('#(^|/)(private|\.[^/]+)(/|$)#i', $relative)) {
+            return true;
+        }
+        // Also reject aliases that resolve into the private directory.
+        $privatePath = realpath($prefix . 'private');
+        return $privatePath !== false
+            && str_starts_with($filePath, rtrim($privatePath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR);
     }
 
     private static function isSupportedReferencedFilePath(string $filePath): bool {
-        return is_readable($filePath);
+        $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        if (!is_readable($filePath) || !isset(self::ALLOWED_MIME_TYPES[$extension]) || !class_exists(\finfo::class)) {
+            return false;
+        }
+
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($filePath);
+        return in_array($mime, self::ALLOWED_MIME_TYPES[$extension], true);
     }
 }

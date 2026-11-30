@@ -47,6 +47,10 @@ class ConversationAjaxController {
     public function ajaxGetFrontendConversations(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
 
+        if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
+        }
+
         wp_send_json_success([
             'conversations' => $this->conversationManager->getFrontendConversationSummaries(),
             'cache_state' => AdminViewRevision::ensureCurrentState(),
@@ -55,6 +59,10 @@ class ConversationAjaxController {
 
     public function ajaxGetFrontendConversation(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
+
+        if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
+        }
 
         $conversationId = $this->requireConversationIdFromRequest();
         $conversation = $this->conversationManager->getFrontendConversation($conversationId);
@@ -71,6 +79,10 @@ class ConversationAjaxController {
 
     public function ajaxSaveFrontendConversation(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
+
+        if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
+        }
 
         if (PluginUpdateGuard::isActive()) {
             wp_send_json_error(PluginUpdateGuard::buildJsonErrorPayload('AV-PvH AI Search is updating. Saving chats is temporarily paused.'), 503);
@@ -94,6 +106,10 @@ class ConversationAjaxController {
 
     public function ajaxFrontendRenameConversation(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
+
+        if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
+        }
 
         if (PluginUpdateGuard::isActive()) {
             wp_send_json_error(PluginUpdateGuard::buildJsonErrorPayload('AV-PvH AI Search is updating. Renaming chats is temporarily paused.'), 503);
@@ -141,6 +157,10 @@ class ConversationAjaxController {
 
     public function ajaxFrontendDeleteConversation(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
+
+        if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
+        }
 
         if (PluginUpdateGuard::isActive()) {
             wp_send_json_error(PluginUpdateGuard::buildJsonErrorPayload('AV-PvH AI Search is updating. Deleting chats is temporarily paused.'), 503);

@@ -15,6 +15,10 @@ class SourceReferenceAjaxController {
     public function ajaxResolveSourceReferences(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
 
+        if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
+        }
+
         $rawUrls = isset($_POST['urls']) && is_array($_POST['urls']) ? wp_unslash($_POST['urls']) : [];
         $resolved = [];
 
@@ -39,6 +43,10 @@ class SourceReferenceAjaxController {
 
     public function ajaxReconstructSourceContexts(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
+
+        if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
+        }
 
         $rawItems = isset($_POST['items']) && is_array($_POST['items']) ? wp_unslash($_POST['items']) : [];
         $items = [];

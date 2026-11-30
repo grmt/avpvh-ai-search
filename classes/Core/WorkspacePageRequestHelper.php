@@ -83,6 +83,9 @@ class WorkspacePageRequestHelper {
         if ($status === '') {
             return true;
         }
+        if (in_array($status, ['publish', 'private'], true) && !current_user_can('publish_pages')) {
+            return false;
+        }
 
         return in_array($status, ['draft', 'pending', 'private', 'publish'], true);
     }

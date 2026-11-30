@@ -17,12 +17,17 @@ trait WPAjaxTrait {
         $results = [];
         $wpQuery = new \WP_Query([
             'post_type' => get_option('geweb_aisearch_post_types', ['post']),
+            'post_status' => 'publish',
+            'has_password' => false,
             'posts_per_page' => 10,
             's' => $query
         ]);
         if ($wpQuery->have_posts()) {
             while ($wpQuery->have_posts()) {
                 $wpQuery->the_post();
+                if (!SourcePostAccess::currentUserCanRead(get_the_ID())) {
+                    continue;
+                }
                 $results[] = [
                     'url' => get_permalink(get_the_ID()),
                     'title' => get_the_title()

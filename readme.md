@@ -68,6 +68,12 @@ This plugin uses the same settings, index, chats and database tables as Geweb AI
 
 For Markdown review and failed-file recovery, see [Reviewing and retrying failed document parsing](docs/failed-document-parsing.md).
 
+An optional `GEWEB_AISEARCH_ENCRYPTION_KEY` constant in `wp-config.php`, or an environment variable with the same name, supplies the base64-encoded 32-byte encryption key. The constant takes precedence. For an existing installation, copy the current `geweb_aisearch_encryption_key` option value into that configuration, verify the saved credentials still work, then remove the database key option. A different key requires re-entering all saved credentials, including workspace keys. Keep the configured key available for uninstall cleanup.
+
+Guest conversations expire after seven days without an update. Guest requests share a site budget of 10,000 requests per day and an IP budget of 120 requests per minute. AI chats additionally allow 100 per site per day, 20 per IP per day, and five per IP per minute. These limits apply when guest access is enabled. Scheduled cleanup removes expired records and legacy guest storage.
+
+Behind a reverse proxy, configure the web server to restore the client IP in `REMOTE_ADDR` using only explicitly trusted proxy addresses. Otherwise guests share the proxy's per-IP budget. The plugin does not trust client-supplied forwarding headers.
+
 ## Customization
 
 ### Modify AI Behavior

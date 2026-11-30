@@ -5,6 +5,11 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli-server') {
+    http_response_code(404);
+    exit;
+}
+
 const GEWEB_CHAT_REVIEW_MAX_RESULTS = 100;
 
 function geweb_chat_review_root(): string {

@@ -187,9 +187,13 @@ class DocumentAiOcrService {
 
     private function getAccessToken(): string {
         $cached = get_transient(self::TOKEN_TRANSIENT);
-        if (is_string($cached) && $cached !== '') {
-            return $cached;
+        if (is_array($cached) && isset($cached['encrypted'])) {
+            $token = Encryption::decrypt((string) $cached['encrypted']);
+            if ($token !== '') {
+                return $token;
+            }
         }
+        delete_transient(self::TOKEN_TRANSIENT);
 
         $serviceAccount = json_decode($this->getServiceAccountJson(), true);
         if (!is_array($serviceAccount)) {
@@ -239,7 +243,7 @@ class DocumentAiOcrService {
             throw new ReferencedDocumentException('Document AI authentication returned no access token.');
         }
 
-        set_transient(self::TOKEN_TRANSIENT, $accessToken, max(60, $expiresIn - 120));
+        set_transient(self::TOKEN_TRANSIENT, ['encrypted' => Encryption::encrypt($accessToken)], max(1, $expiresIn - 120));
         return $accessToken;
     }
 

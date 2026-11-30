@@ -346,11 +346,11 @@ class ReferencedDocumentOverviewBuilder {
 
         return [
             'file_hash' => $hash,
-            'display_name' => basename($filePath),
+            'display_name' => $filePath !== '' ? basename($filePath) : rawurldecode(basename($fileUrl)),
             'nice_name' => $niceName,
             'status' => $statusMeta['status'],
             'status_color' => $statusMeta['status_color'],
-            'mime_type' => $this->documentStore->resolveMimeType($filePath),
+            'mime_type' => $isBrokenReference ? '' : $this->documentStore->resolveMimeType($filePath),
             'last_uploaded' => $statusMeta['last_uploaded'],
             'file_url' => $fileUrl,
             'file_path' => $filePath,

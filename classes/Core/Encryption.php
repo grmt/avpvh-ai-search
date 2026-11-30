@@ -40,7 +40,7 @@ class Encryption {
         }
 
         $decoded = base64_decode($encrypted, true);
-        if ($decoded === false || strlen($decoded) < SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
+        if ($decoded === false || strlen($decoded) < SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES) {
             return '';
         }
 
@@ -57,12 +57,28 @@ class Encryption {
      * @return string Binary encryption key
      */
     private static function getHashKey(): string {
+        $configured = defined('GEWEB_AISEARCH_ENCRYPTION_KEY')
+            ? constant('GEWEB_AISEARCH_ENCRYPTION_KEY')
+            : getenv('GEWEB_AISEARCH_ENCRYPTION_KEY');
+        if ($configured !== false && $configured !== '') {
+            return self::decodeKey((string) $configured);
+        }
+
         $key = get_option(self::OPTION_KEY);
         if (!$key) {
             $key = base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES));
             update_option(self::OPTION_KEY, $key, false);
         }
-        return base64_decode($key);
+        return self::decodeKey((string) $key);
+    }
+
+    private static function decodeKey(string $encoded): string {
+        $key = base64_decode($encoded, true);
+        if ($key === false || strlen($key) !== SODIUM_CRYPTO_SECRETBOX_KEYBYTES) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain text configuration error, escaped by its caller.
+            throw new \RuntimeException('GEWEB_AISEARCH_ENCRYPTION_KEY must be a base64-encoded 32-byte key.');
+        }
+        return $key;
     }
 
     /**

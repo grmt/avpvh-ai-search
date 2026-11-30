@@ -35,6 +35,13 @@ class WorkspacePageAccessController {
         if (!$this->membershipService->userBelongsToWorkspace($userId, $pageWorkspaceId)) {
             return ['do_not_allow'];
         }
+        if ($cap !== 'read_post' && !$this->membershipService->userCanEditWorkspace($userId, $pageWorkspaceId)) {
+            return ['do_not_allow'];
+        }
+
+        if ($cap === 'read_post' && get_post_status($pageId) !== 'publish') {
+            return $caps;
+        }
 
         return $this->buildWorkspaceCapabilityMap($cap, $pageId);
     }
@@ -45,9 +52,12 @@ class WorkspacePageAccessController {
     }
 
     public function canUserCreateWorkspacePages(int $userId): bool {
-        return $userId > 0
-            && user_can($userId, 'edit_pages')
-            && !empty($this->membershipService->getUserWorkspaceIds($userId));
+        foreach ($this->membershipService->getUserWorkspaceIds($userId) as $workspaceId) {
+            if ($this->canUserCreatePageInWorkspace($userId, $workspaceId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function currentUserCanEditWorkspacePage(int $pageId): bool {
@@ -129,7 +139,7 @@ class WorkspacePageAccessController {
             return true;
         }
 
-        if ($userId <= 0 || empty($args) || user_can($userId, 'manage_options')) {
+        if (empty($args) || ($userId > 0 && user_can($userId, 'manage_options'))) {
             return true;
         }
 

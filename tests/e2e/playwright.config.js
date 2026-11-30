@@ -43,9 +43,11 @@ module.exports = defineConfig({
 		launchOptions: { slowMo: Number(process.env.PW_SLOW_MO || 0) },
 	},
 	projects: [
+		{ name: 'security', testMatch: /sanitizers\.spec\.js/, use: { browserName: 'chromium', channel } },
 		{ name: 'setup', testMatch: /auth\.setup\.js/, use: { browserName: 'chromium', channel } },
 		{
 			name: 'desktop',
+			testIgnore: /sanitizers\.spec\.js/,
 			dependencies: ['setup'],
 			use: signedIn({ viewport: { width: 1440, height: 900 } }),
 		},

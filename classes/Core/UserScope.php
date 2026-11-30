@@ -72,6 +72,10 @@ class UserScope {
      * @return mixed
      */
     public static function getUserScopedOption(string $baseOptionName, $default = false) {
+        if (!is_user_logged_in()) {
+            $value = get_transient(self::getUserScopedOptionName($baseOptionName));
+            return $value === false ? $default : $value;
+        }
         return get_option(self::getUserScopedOptionName($baseOptionName), $default);
     }
 
@@ -117,6 +121,9 @@ class UserScope {
      * @return bool
      */
     public static function updateUserScopedOption(string $baseOptionName, $value, bool $autoload = false): bool {
+        if (!is_user_logged_in()) {
+            return set_transient(self::getUserScopedOptionName($baseOptionName), $value, 7 * DAY_IN_SECONDS);
+        }
         return update_option(self::getUserScopedOptionName($baseOptionName), $value, $autoload);
     }
 
@@ -145,6 +152,10 @@ class UserScope {
     }
 
     public static function deleteUserScopedOption(string $baseOptionName): void {
+        if (!is_user_logged_in()) {
+            delete_transient(self::getUserScopedOptionName($baseOptionName));
+            return;
+        }
         delete_option(self::getUserScopedOptionName($baseOptionName));
     }
 

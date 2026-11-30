@@ -362,7 +362,7 @@
 					if (timingText) {
 						$body.append($('<span class="geweb-ai-thought-history-timing"></span>').text(`${timingText} `));
 					}
-					$body.append($(this.renderFormattedChunkHtml(thought)));
+					$body.append(this.renderFormattedChunkHtml(thought));
 				}
 				$item.append($body);
 				$list.append($item);

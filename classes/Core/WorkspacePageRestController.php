@@ -107,7 +107,8 @@ class WorkspacePageRestController {
     public function updatePage(WP_REST_Request $request): WP_REST_Response {
         $pageId = (int) $request->get_param('id');
         $parentPageId = (int) $request->get_param('parent');
-        if (!$this->accessController->canAssignParentPage(get_current_user_id(), $parentPageId)) {
+        if (!$this->accessController->canAssignParentPage(get_current_user_id(), $parentPageId)
+            || ($parentPageId > 0 && $this->accessController->getPageWorkspaceId($parentPageId) !== $this->accessController->getPageWorkspaceId($pageId))) {
             return $this->requestHelper->buildErrorResponse(
                 'geweb_ai_search_invalid_parent',
                 __('The selected parent page is outside your workspace.', 'avpvh-ai-search'),
@@ -126,7 +127,6 @@ class WorkspacePageRestController {
             );
         }
 
-        $this->accessController->assignCurrentUserWorkspaceToPage($pageId);
         return new WP_REST_Response($this->requestHelper->buildPageResponse($pageId, $this->accessController), 200);
     }
 

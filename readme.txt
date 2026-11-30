@@ -4,7 +4,7 @@ Tags: search, ai, gemini, artificial intelligence, semantic search
 Requires at least: 7.1
 Tested up to: 6.9
 Requires PHP: 8.4
-Stable tag: 3.0.7
+Stable tag: 3.0.8
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: avpvh-ai-search
@@ -170,6 +170,10 @@ Available filters:
 * `geweb_aisearch_ai_textarea_placeholder` - AI question textarea placeholder
 
 == Changelog ==
+
+= 3.0.8 =
+* Added: write a letter from selected chats ("Write a letter" in the chat list). The AI writes it from the chats and the document passages behind their answers, cites them as [n], and publishes it as a page in the chosen group's workspace with the passages as references.
+* Added: on a letter page, an e-mail draft (.eml) with the cited documents attached, a Word document with clickable citations and references, and printing to PDF.
 
 = 3.0.7 =
 * Changed: the search and AI chat are for logged-in members only.

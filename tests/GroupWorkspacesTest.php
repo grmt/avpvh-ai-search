@@ -6,11 +6,6 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/security-stubs.php';
 
-if (!class_exists('WP_User')) {
-    class WP_User {
-        public function __construct(public int $ID = 0, public string $display_name = '') {}
-    }
-}
 if (!class_exists('WP_Query')) {
     class WP_Query {
         public array $vars = [];
@@ -27,9 +22,7 @@ if (!class_exists('WP_Comment_Query')) {
         public array $query_vars = [];
     }
 }
-if (!function_exists('get_userdata')) { function get_userdata(int $id) { return $id > 0 ? new WP_User($id, 'User ' . $id) : false; } }
 if (!function_exists('get_queried_object_id')) { function get_queried_object_id(): int { return $GLOBALS['security_queried'] ?? 0; } }
-if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return ($GLOBALS['security_queried'] ?? 0) > 0; } }
 if (!function_exists('status_header')) { function status_header(int $code): void { $GLOBALS['security_status'] = $code; } }
 if (!function_exists('nocache_headers')) { function nocache_headers(): void {} }
 if (!function_exists('update_user_meta')) { function update_user_meta(int $id, string $key, $value): void { $GLOBALS['security_user_meta'][$id][$key] = $value; } }

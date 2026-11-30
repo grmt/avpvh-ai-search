@@ -60,6 +60,7 @@ class WP {
         GuestRateLimiter::registerHooks();
         WorkspaceMembershipService::registerHooks();
         (new WorkspacePageVisibility())->registerHooks();
+        (new ChatLetterController())->registerHooks();
         AdminSetupChecklist::registerHooks();
 
         add_action('admin_menu', [$this, 'adminMenu']);

@@ -31,7 +31,7 @@ function add_filter(string $hook, $callback, int $priority = 10, int $acceptedAr
 function remove_filter(string $hook, $callback, int $priority = 10): void {}
 function wp_json_encode($value) { return json_encode($value); }
 function check_ajax_referer(string $action, string $name): void {}
-function wp_send_json_error($data = null, int $status = 200): never { throw new RuntimeException('JSON error', $status); }
+function wp_send_json_error($data = null, int $status = 200): never { $GLOBALS['security_json_error'] = $data; throw new RuntimeException('JSON error', $status); }
 function set_transient(string $key, $value, int $ttl): bool {
     $GLOBALS['security_transients'][$key] = ['value' => $value, 'expires' => time() + $ttl];
     return true;
@@ -77,6 +77,14 @@ if (!function_exists('get_the_excerpt')) { function get_the_excerpt($post = null
 if (!function_exists('wp_trim_words')) { function wp_trim_words(string $text, int $words = 55): string { return implode(' ', array_slice(explode(' ', $text), 0, $words)); } }
 if (!function_exists('wp_send_json_success')) { function wp_send_json_success($data = null, int $status = 200): never { $GLOBALS['security_json'] = $data; throw new RuntimeException('JSON success', $status); } }
 
+if (!class_exists('WP_User')) {
+    class WP_User {
+        public function __construct(public int $ID = 0, public string $display_name = '') {}
+    }
+}
+if (!function_exists('get_userdata')) { function get_userdata(int $id) { return $id > 0 ? new WP_User($id, 'User ' . $id) : false; } }
+if (!function_exists('get_locale')) { function get_locale(): string { return $GLOBALS['security_locale'] ?? 'en_US'; } }
+if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return ($GLOBALS['security_the_id'] ?? 0) > 0 || ($GLOBALS['security_queried'] ?? 0) > 0; } }
 class WP_REST_Request {
     public function __construct(private array $params = []) {}
     public function get_param(string $name) { return $this->params[$name] ?? null; }
@@ -101,6 +109,12 @@ class SecurityTestWpdb extends AvpvhTestWpdb {
     }
     public function query(string $query): int {
         $this->queries[] = $query;
+        if (preg_match("/SET option_value = CAST\\(option_value AS UNSIGNED\\) - 1 WHERE option_name = '([^']+)'/", $query, $release)) {
+            $count = (int) get_option($release[1], 0);
+            if ($count <= 0) { return 0; }
+            update_option($release[1], $count - 1, false);
+            return 1;
+        }
         if (!preg_match("/option_name = '([^']+)' AND CAST\\(option_value AS UNSIGNED\\) < (\\d+)/", $query, $match)) {
             return 0;
         }

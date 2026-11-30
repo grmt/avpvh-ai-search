@@ -175,6 +175,26 @@ class Gemini implements AIProviderInterface {
     }
 
     /**
+     * Plain text generation for one prompt, without File Search.
+     *
+     * @throws \Exception On API or network error
+     */
+    public function generateText(string $prompt, ?string $model = null): string {
+        if (empty($this->apiKey)) {
+            throw new ConfigurationException('Configuration error');
+        }
+        $requestModel = is_string($model) && $model !== '' ? $model : $this->model;
+        GeminiModelRules::assertValidModelName($requestModel);
+        $result = $this->makeRequest(
+            self::API_BASE . '/models/' . $requestModel . ':generateContent',
+            ['contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]]],
+            'POST',
+            $this->getHttpTimeoutSeconds($requestModel)
+        );
+        return trim($this->extractCandidateText($result));
+    }
+
+    /**
      * Build a concise API-generated summary for older conversation turns.
      *
      * @param array<int,array<string,mixed>> $messages

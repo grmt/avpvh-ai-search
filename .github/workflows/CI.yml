@@ -42,7 +42,7 @@ jobs:
   plugin-checks:
     name: "Shared"
     needs: build
-    uses: grmt/wp-plugin-ci/.github/workflows/plugin-checks.yml@main
+    uses: grmt/wp-plugin-ci/.github/workflows/plugin-checks.yml@e66878a437e898d32dcf31993e0de882283f68dd
     with:
       slug: avpvh-ai-search
       artifact: build-artifact
@@ -60,7 +60,7 @@ jobs:
   # Shared tests, coverage (Codecov OIDC) and SonarQube Cloud analysis.
   quality:
     name: "Quality"
-    uses: grmt/wp-plugin-ci/.github/workflows/quality.yml@main
+    uses: grmt/wp-plugin-ci/.github/workflows/quality.yml@e66878a437e898d32dcf31993e0de882283f68dd
     permissions:
       contents: read
       id-token: write
@@ -86,7 +86,7 @@ jobs:
         run: npm install -g npm@${{ env.npm-version }}
 
       - name: "Install NPM dependencies"
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: "Lint JavaScript"
         run: npm run lint

@@ -4,7 +4,7 @@ Tags: search, ai, gemini, artificial intelligence, semantic search
 Requires at least: 7.1
 Tested up to: 6.9
 Requires PHP: 8.4
-Stable tag: 3.0.6
+Stable tag: 3.0.7
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: avpvh-ai-search
@@ -170,6 +170,18 @@ Available filters:
 * `geweb_aisearch_ai_textarea_placeholder` - AI question textarea placeholder
 
 == Changelog ==
+
+= 3.0.7 =
+* Changed: the search and AI chat are for logged-in members only.
+* Changed: workspace membership is granted by administrators only; once workspaces exist, the AI search is for their members.
+* Added: workspace pages are visible to the members of their workspace only.
+* Added: share a chat with your groups; shared chats appear under "Shared with my groups" and open as your own copy.
+* Changed: private chats in the chat archive are readable by users who may read private posts and pages.
+* Improved: the settings page builds only the open tab; Files, Gemini Stores and Chats load when opened.
+* Fixed: the setup notice for frontend user access checks every workspace and names the one that still needs it.
+* Fixed: background requests use the domain the page was loaded from.
+* Improved: hardening of access checks, input handling, file handling and stored data.
+* Note: chat archive search needs a `meili_search_key` option with a search-only key.
 
 = 3.0.6 =
 * Fixed: the Files tab now reads the workspace-scoped Gemini API connection status instead of the legacy unscoped option, eliminating false "API key status: Missing" banners when a valid workspace API key is saved.

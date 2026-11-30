@@ -4,13 +4,13 @@ namespace Geweb\AISearch;
 defined('ABSPATH') || exit;
 
 class ConversationManager {
-    private const MAX_STRUCTURE_DEPTH = 6;
-    private const MAX_STRUCTURE_ITEMS = 100;
-    private const MAX_STRUCTURE_STRING_CHARS = 20000;
     private const MAX_MESSAGE_EXTRA_BYTES = 262144;
     private const MAX_CONVERSATION_BYTES = 2097152;
+    private const MAX_MESSAGE_CHARS = 200000;
+    private const MAX_SUMMARY_CHARS = 300;
+    private const MAX_CONTEXT_SUMMARY_CHARS = 20000;
 
-    private const OPTION_CONVERSATIONS = 'geweb_aisearch_conversations';
+    public const OPTION_CONVERSATIONS = 'geweb_aisearch_conversations';
     private const DEFAULT_CONVERSATION_LIMIT = 50;
     private const LABEL_UNTITLED_CONVERSATION = 'Untitled conversation';
 
@@ -74,11 +74,27 @@ class ConversationManager {
             return false;
         }
 
+        $sharedWith = ConversationSharing::sharedWorkspaceIds($conversations[$conversationId]);
         unset($conversations[$conversationId]);
         UserScope::updateUserScopedOption(self::OPTION_CONVERSATIONS, $conversations, false);
+        (new ConversationSharing())->forget(get_current_user_id(), $conversationId, $sharedWith);
         AdminViewRevision::touchChats();
 
         return true;
+    }
+
+    /**
+     * Keep the newest chats; chats that fall off are no longer shared.
+     *
+     * @param array<string,array<string,mixed>> $conversations
+     */
+    private function storeTrimmedConversations(array $conversations): void {
+        $kept = array_slice($conversations, 0, self::DEFAULT_CONVERSATION_LIMIT, true);
+        UserScope::updateUserScopedOption(self::OPTION_CONVERSATIONS, $kept, false);
+        $sharing = new ConversationSharing();
+        foreach (array_diff_key($conversations, $kept) as $conversationId => $dropped) {
+            $sharing->forget(get_current_user_id(), (string) $conversationId, ConversationSharing::sharedWorkspaceIds((array) $dropped));
+        }
     }
 
     /**
@@ -95,7 +111,8 @@ class ConversationManager {
         }
 
         $normalizedMessages = $this->enforceStoredContextLimits($this->normalizeConversationMessages($messages));
-        $normalizedSummary = trim($summary);
+        $normalizedSummary = trim(mb_substr($summary, 0, self::MAX_SUMMARY_CHARS));
+        $contextSummary = mb_substr($contextSummary, 0, self::MAX_CONTEXT_SUMMARY_CHARS);
         if ($normalizedSummary === '') {
             $normalizedSummary = (new ConversationFrontendExporter())->buildSummary($normalizedMessages);
         }
@@ -127,6 +144,7 @@ class ConversationManager {
             'estimated_cost_usd' => (float) ($existing['estimated_cost_usd'] ?? 0),
             'messages' => $normalizedMessages,
             'context_summary' => $normalizedContextSummary,
+            'shared_workspace_ids' => ConversationSharing::sharedWorkspaceIds($existing),
         ];
 
         $conversations[$conversationId] = $conversation;
@@ -134,7 +152,7 @@ class ConversationManager {
             return ((int) ($b['last_used_at'] ?? 0)) <=> ((int) ($a['last_used_at'] ?? 0));
         });
 
-        UserScope::updateUserScopedOption(self::OPTION_CONVERSATIONS, array_slice($conversations, 0, self::DEFAULT_CONVERSATION_LIMIT, true), false);
+        $this->storeTrimmedConversations($conversations);
         AdminViewRevision::touchChats();
 
         return $conversation;
@@ -350,7 +368,7 @@ class ConversationManager {
             return ((int) ($b['last_used_at'] ?? 0)) <=> ((int) ($a['last_used_at'] ?? 0));
         });
 
-        UserScope::updateUserScopedOption(self::OPTION_CONVERSATIONS, array_slice($conversations, 0, self::DEFAULT_CONVERSATION_LIMIT, true), false);
+        $this->storeTrimmedConversations($conversations);
         AdminViewRevision::touchChats();
     }
 
@@ -382,16 +400,16 @@ class ConversationManager {
 
         $role = isset($message['role']) ? (string) $message['role'] : 'user';
         $rawContent = $message['content'] ?? $message['answer'] ?? $message['text'] ?? $message['message'] ?? '';
-        $content = trim((string) $rawContent);
+        $content = trim(mb_substr((string) $rawContent, 0, self::MAX_MESSAGE_CHARS));
         if ($content === '') {
             return null;
         }
 
         $sources = isset($message['sources']) && is_array($message['sources'])
-            ? array_values(array_filter(self::sanitizeStoredStructure($message['sources']), 'is_array'))
+            ? array_values(array_filter(StoredStructureSanitizer::sanitize($message['sources']), 'is_array'))
             : [];
         $meta = isset($message['meta']) && is_array($message['meta'])
-            ? self::sanitizeStoredStructure($message['meta'])
+            ? StoredStructureSanitizer::sanitize($message['meta'])
             : [];
         // Client-supplied extras never outweigh the message itself.
         if (strlen((string) wp_json_encode($meta)) > self::MAX_MESSAGE_EXTRA_BYTES) {
@@ -409,33 +427,6 @@ class ConversationManager {
             'meta' => $isModelMessage ? $meta : [],
             'created_at' => $this->normalizeMessageCreatedAt($message),
         ];
-    }
-
-    /**
-     * Sanitize a client-supplied array (sources, meta) for storage: bounded depth
-     * and size, plain keys, scalar leaves with text sanitized.
-     *
-     * @param array<mixed> $value
-     * @return array<mixed>
-     */
-    public static function sanitizeStoredStructure(array $value, int $depth = 0): array {
-        $clean = [];
-        foreach (array_slice($value, 0, self::MAX_STRUCTURE_ITEMS, true) as $key => $item) {
-            $key = is_int($key) ? $key : substr((string) preg_replace('/[^A-Za-z0-9_-]/', '', (string) $key), 0, 64);
-            if ($key === '') {
-                continue;
-            }
-            if (is_array($item)) {
-                if ($depth < self::MAX_STRUCTURE_DEPTH) {
-                    $clean[$key] = self::sanitizeStoredStructure($item, $depth + 1);
-                }
-            } elseif (is_string($item)) {
-                $clean[$key] = sanitize_textarea_field(mb_substr($item, 0, self::MAX_STRUCTURE_STRING_CHARS));
-            } elseif (is_int($item) || is_float($item) || is_bool($item) || $item === null) {
-                $clean[$key] = $item;
-            }
-        }
-        return $clean;
     }
 
     private function sanitizeStoredModelContent(string $content): string {

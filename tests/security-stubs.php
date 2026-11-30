@@ -17,7 +17,7 @@ function get_post_status(int $id): string { return get_post($id)?->post_status ?
 function get_post_meta(int $id, string $key, bool $single = false) { return $GLOBALS['security_post_meta'][$id][$key] ?? ''; }
 function update_post_meta(int $id, string $key, $value): void { $GLOBALS['security_post_meta'][$id][$key] = $value; }
 function get_user_meta(int $id, string $key, bool $single = false) { return $GLOBALS['security_user_meta'][$id][$key] ?? ''; }
-function wp_parse_url(string $url) { return parse_url($url); }
+function wp_parse_url(string $url, int $component = -1) { return parse_url($url, $component); }
 function wp_http_validate_url(string $url) { return filter_var($url, FILTER_VALIDATE_URL); }
 function wp_unslash($value) { return $value; }
 function wp_hash(string $value, string $scheme = 'auth'): string { return hash_hmac('md5', $value, wp_salt($scheme)); }
@@ -26,7 +26,7 @@ function is_ssl(): bool { return true; }
 function apply_filters(string $hook, $value, ...$args) { return $value; }
 function wp_strip_all_tags(string $value): string { return strip_tags($value); }
 function get_bloginfo(string $show): string { return 'UTF-8'; }
-function get_users(array $args): array { return []; }
+function get_users(array $args): array { return $GLOBALS['security_users'] ?? []; }
 function add_filter(string $hook, $callback, int $priority = 10, int $acceptedArgs = 1): void {}
 function remove_filter(string $hook, $callback, int $priority = 10): void {}
 function wp_json_encode($value) { return json_encode($value); }

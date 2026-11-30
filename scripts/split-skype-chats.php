@@ -33,10 +33,11 @@ function geweb_chat_alias_maps(?array $override = null): array {
             'private_participants' => array_values(array_map('strval', (array) ($override['private_participants'] ?? []))),
             'private_titles' => array_values(array_map('strval', (array) ($override['private_titles'] ?? []))),
             'private_direct_participants' => array_values(array_map('strval', (array) ($override['private_direct_participants'] ?? []))),
+            'owner' => (string) ($override['owner'] ?? ''),
         ];
     }
     if ($maps === null) {
-        $maps = ['aliases' => [], 'display_names' => [], 'private_participants' => [], 'private_titles' => [], 'private_direct_participants' => []];
+        $maps = ['aliases' => [], 'display_names' => [], 'private_participants' => [], 'private_titles' => [], 'private_direct_participants' => [], 'owner' => ''];
         $file = getenv('GEWEB_CHAT_ALIAS_FILE') ?: __DIR__ . '/skype-aliases.local.json';
         if (is_file($file)) {
             $decoded = json_decode((string) file_get_contents($file), true);
@@ -47,6 +48,7 @@ function geweb_chat_alias_maps(?array $override = null): array {
                     'private_participants' => array_values(array_map('strval', (array) ($decoded['private_participants'] ?? []))),
                     'private_titles' => array_values(array_map('strval', (array) ($decoded['private_titles'] ?? []))),
                     'private_direct_participants' => array_values(array_map('strval', (array) ($decoded['private_direct_participants'] ?? []))),
+                    'owner' => (string) ($decoded['owner'] ?? ''),
                 ];
             }
         }
@@ -110,12 +112,15 @@ function geweb_chat_participant_for_alias(string $alias): ?string {
         return null;
     }
     $map = geweb_chat_alias_map();
-    $participant = isset($map[$alias]) ? (string) $map[$alias] : '';
-    // Participant names become folder names: no separators or parent references.
-    if ($participant === '' || preg_match('/^[A-Za-z0-9_.-]+$/D', $participant) !== 1 || str_contains($participant, '..')) {
-        return geweb_chat_unknown_participant($alias);
-    }
-    return $participant;
+    return geweb_chat_safe_participant(isset($map[$alias]) ? (string) $map[$alias] : '')
+        ?? geweb_chat_unknown_participant($alias);
+}
+
+/** Participant names become folder names: no separators or parent references. */
+function geweb_chat_safe_participant(string $participant): ?string {
+    return $participant !== '' && preg_match('/^[A-Za-z0-9_.-]+$/D', $participant) === 1 && !str_contains($participant, '..')
+        ? $participant
+        : null;
 }
 
 function geweb_chat_participant_for_sender(string $sender): ?string {
@@ -126,8 +131,8 @@ function geweb_chat_participant_for_sender(string $sender): ?string {
     }
     $key = strtolower(trim($sender));
     $displayMap = geweb_chat_display_name_map();
-    if (isset($displayMap[$key])) {
-        return $displayMap[$key];
+    if (isset($displayMap[$key]) && geweb_chat_safe_participant((string) $displayMap[$key]) !== null) {
+        return (string) $displayMap[$key];
     }
     if (geweb_chat_is_technical_identity($canonical)) {
         return null;
@@ -236,7 +241,9 @@ function geweb_chat_extract_aliases(string $block): array {
  * @return array<int,string>
  */
 function geweb_chat_collect_participants(array $records, array $aliases): array {
-    $participants = ['garmt' => true];
+    // The archive owner (from the local alias file) takes part in every chat.
+    $owner = geweb_chat_safe_participant((string) (geweb_chat_alias_maps()['owner'] ?? ''));
+    $participants = $owner !== null ? [$owner => true] : [];
     foreach ($aliases as $alias) {
         $participant = geweb_chat_participant_for_alias($alias);
         if ($participant !== null) {

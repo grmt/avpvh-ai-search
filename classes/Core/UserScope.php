@@ -107,6 +107,19 @@ class UserScope {
      * @param mixed $default
      * @return mixed
      */
+    /**
+     * A setting as one given workspace sees it (its own value, else the general one).
+     *
+     * @param mixed $default
+     * @return mixed
+     */
+    public static function getWorkspaceConfigOptionFor(string $baseOptionName, string $workspaceId, $default = false) {
+        $workspaceOptionName = self::buildScopedOptionName($baseOptionName, self::WORKSPACE_CONFIG_SCOPE_PREFIX . '_' . $workspaceId);
+        return $workspaceId !== '' && self::optionExists($workspaceOptionName)
+            ? get_option($workspaceOptionName, $default)
+            : get_option($baseOptionName, $default);
+    }
+
     public static function getWorkspaceConfigOption(string $baseOptionName, $default = false) {
         $workspaceOptionName = self::getWorkspaceConfigOptionName($baseOptionName);
         if ($workspaceOptionName !== $baseOptionName && self::optionExists($workspaceOptionName)) {
@@ -213,18 +226,9 @@ class UserScope {
             return $requestedWorkspaceId;
         }
 
-        $primaryWorkspaceId = $membershipService->getPrimaryWorkspaceId(get_current_user_id());
-        if ($primaryWorkspaceId !== '') {
-            return $primaryWorkspaceId;
-        }
-
-        $definitions = (new WorkspaceRegistry())->getWorkspaceDefinitions();
-        if (count($definitions) === 1) {
-            $definition = reset($definitions);
-            return is_array($definition) ? (string) ($definition['workspace_id'] ?? '') : '';
-        }
-
-        return '';
+        // Membership comes only from an administrator adding someone: no
+        // fallback to the only workspace for users who were never added.
+        return $membershipService->getPrimaryWorkspaceId(get_current_user_id());
     }
 
     public static function hasCurrentWorkspace(): bool {

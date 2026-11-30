@@ -346,6 +346,8 @@ class ReferencedDocumentManager {
                 'primary_post_id' => !empty($postIds) ? (int) $postIds[0] : 0,
                 'display_name' => (string) ($item['display_name'] ?? basename($filePath)),
                 'mime_type' => (string) ($item['mime_type'] ?? ''),
+                'managed_by_chat_library' => !empty($item['managed_by_chat_library']),
+                'chat_visibility' => (string) ($item['chat_visibility'] ?? ''),
             ];
         }
 

@@ -7,6 +7,7 @@ trait WPAjaxTrait {
     private const MAX_TEMPORARY_PROMPT_CHARS = 8000;
     public function ajaxSearch(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
+        GuestRateLimiter::enforceRequestsForUser(get_current_user_id());
 
         $query = sanitize_text_field(wp_unslash($_POST['query'] ?? ''));
         $query_len = strlen($query);
@@ -52,22 +53,13 @@ trait WPAjaxTrait {
             wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
         }
         GuestRateLimiter::enforceForUser(get_current_user_id());
-
         // phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         $rawMessages = isset($_POST['messages']) && is_array($_POST['messages']) ? wp_unslash($_POST['messages']) : [];
         // phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         $conversationId = isset($_POST['conversation_id']) ? FrontendAiContext::sanitizeConversationId(wp_unslash($_POST['conversation_id'])) : '';
         $requestedModel = isset($_POST['model']) ? sanitize_text_field(wp_unslash($_POST['model'])) : '';
         $temporaryPrompt = isset($_POST['temporary_prompt']) ? PromptSupport::normalizePromptInput($_POST['temporary_prompt']) : '';
-
-        // Guests may not replace the system instruction; everyone else within a fixed size.
-        if ($temporaryPrompt !== '' && (!is_user_logged_in() || mb_strlen($temporaryPrompt) > self::MAX_TEMPORARY_PROMPT_CHARS)) {
-            wp_send_json_error(['message' => __('A temporary prompt is not allowed here or is too long.', 'avpvh-ai-search')], 400);
-        }
-
-        if ($temporaryPrompt !== '' && PromptSupport::containsDisallowedUrl($temporaryPrompt)) {
-            wp_send_json_error(['message' => 'Temporary prompt cannot contain URLs. Remove links and try again.'], 400);
-        }
+        $this->assertValidTemporaryPrompt($temporaryPrompt);
 
         if (empty($rawMessages)) {
             wp_send_json_error(['message' => 'No messages provided']);
@@ -89,6 +81,10 @@ trait WPAjaxTrait {
             );
             $resolvedConversationId = (string) ($initialConversation['id'] ?? $conversationId);
             $jobId = 'chatjob-' . wp_generate_password(12, false, false);
+            if (!GuestRateLimiter::acquireChatSlot(get_current_user_id())) {
+                wp_send_json_error(['message' => __('Another AI answer is still running. Please wait for it to finish.', 'avpvh-ai-search')], 429);
+            }
+            $slotHeld = true;
 
             $this->aiChatJobStore->write([
                 'id' => $jobId,
@@ -124,13 +120,30 @@ trait WPAjaxTrait {
             ]);
 
             $this->aiChatJobProcessor->process($jobId);
+            GuestRateLimiter::releaseChatSlot(get_current_user_id());
             exit;
         } catch (\Exception $e) {
+            if (!empty($slotHeld)) {
+                GuestRateLimiter::releaseChatSlot(get_current_user_id());
+            }
             error_log('geweb-ai-search: AI chat failed to start: ' . $e->getMessage());
             // Upstream details stay in the log for anyone but administrators.
             wp_send_json_error(['message' => current_user_can('manage_options')
                 ? $e->getMessage()
                 : __('Could not start the AI search. Please try again.', 'avpvh-ai-search')]);
+        }
+    }
+
+    private function assertValidTemporaryPrompt(string $temporaryPrompt): void {
+        if ($temporaryPrompt === '') {
+            return;
+        }
+        // Only signed-in users may replace the system instruction, within a fixed size.
+        if (!is_user_logged_in() || mb_strlen($temporaryPrompt) > self::MAX_TEMPORARY_PROMPT_CHARS) {
+            wp_send_json_error(['message' => __('A temporary prompt is not allowed here or is too long.', 'avpvh-ai-search')], 400);
+        }
+        if (PromptSupport::containsDisallowedUrl($temporaryPrompt)) {
+            wp_send_json_error(['message' => 'Temporary prompt cannot contain URLs. Remove links and try again.'], 400);
         }
     }
 
@@ -168,7 +181,11 @@ trait WPAjaxTrait {
         if ($payload['status'] === 'completed') {
             $payload['result'] = isset($job['result']) && is_array($job['result']) ? $job['result'] : [];
         } elseif ($payload['status'] === 'error') {
-            $payload['message'] = trim((string) ($job['error_message'] ?? '')) ?: __('The AI request failed.', 'avpvh-ai-search');
+            // Upstream error text is for administrators; others get a plain message.
+            $rawMessage = trim((string) ($job['error_message'] ?? ''));
+            $payload['message'] = current_user_can('manage_options') && $rawMessage !== ''
+                ? $rawMessage
+                : __('The AI request failed. Please try again.', 'avpvh-ai-search');
             // Request attempts and upstream details are diagnostics for administrators.
             $payload['meta'] = current_user_can('manage_options') && isset($job['error_meta']) && is_array($job['error_meta']) ? $job['error_meta'] : [];
         }

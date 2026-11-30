@@ -1357,6 +1357,13 @@ return;
 								refreshGeminiStores('', { keepOverlay: false });
 						}
 				}
+				if (tab === 'conversations') {
+						const $conversationsContainer = $('#geweb-conversations-container');
+						if ($conversationsContainer.length && String($conversationsContainer.attr('data-needs-refresh') || '0') === '1') {
+								showAdminLoadingOverlay('Loading Chats…');
+								refreshConversations('', { keepOverlay: false });
+						}
+				}
 				if (globalThis.history?.replaceState) {
 						const url = new URL(globalThis.location.href);
 						url.searchParams.set('page', 'geweb-ai-search');
@@ -2054,7 +2061,13 @@ return;
 								// PDFs and images need the browser viewer; anything else (SVG, HTML) runs sandboxed,
 								// so it cannot script the wp-admin origin.
 								const $frame = $modal.find('.geweb-ai-markdown-cache-modal-browser-frame');
-								if (/\.(pdf|png|jpe?g|gif|webp|tiff?)(?:[?#]|$)/i.test(originalUrl)) {
+								let previewPath = '';
+								try {
+										previewPath = new URL(originalUrl).pathname;
+								} catch (error) {
+										previewPath = '';
+								}
+								if (/\.(pdf|png|jpe?g|gif|webp|tiff?)$/i.test(previewPath)) {
 										$frame.removeAttr('sandbox');
 								} else {
 										$frame.attr('sandbox', '');
@@ -2457,7 +2470,7 @@ return;
 								return;
 						}
 
-						$container.html(response.data.html);
+						$container.html(response.data.html).attr('data-needs-refresh', '0');
 						prepareConversationsTableSearch();
 							const suffix = buildCountSuffix(response.data.count, 'chat', 'chats');
 						$status.text('Last refreshed: ' + (response.data.refreshed_at || 'just now') + suffix);

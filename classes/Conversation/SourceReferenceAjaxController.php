@@ -7,6 +7,7 @@ class SourceReferenceAjaxController {
     // One request may not fan out into unbounded lookups.
     private const MAX_BATCH_ITEMS = 50;
     private const MAX_URL_CHARS = 2048;
+    private const MAX_KEY_CHARS = 200;
     private const MAX_TEXT_CHARS = 4000;
 
     private ManagedSourceReferenceResolver $resolver;
@@ -19,6 +20,7 @@ class SourceReferenceAjaxController {
 
     public function ajaxResolveSourceReferences(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
+        GuestRateLimiter::enforceRequestsForUser(get_current_user_id());
 
         if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
             wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
@@ -48,6 +50,7 @@ class SourceReferenceAjaxController {
 
     public function ajaxReconstructSourceContexts(): void {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
+        GuestRateLimiter::enforceRequestsForUser(get_current_user_id());
 
         if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
             wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
@@ -61,16 +64,18 @@ class SourceReferenceAjaxController {
                 continue;
             }
 
-            $items[] = [
-                'key' => isset($rawItem['key']) ? sanitize_text_field((string) $rawItem['key']) : '',
-                'url' => isset($rawItem['url']) ? esc_url_raw((string) $rawItem['url']) : '',
-                'source_url' => isset($rawItem['sourceUrl']) ? esc_url_raw((string) $rawItem['sourceUrl']) : '',
+            $item = [
+                'key' => isset($rawItem['key']) ? sanitize_text_field(substr((string) $rawItem['key'], 0, self::MAX_KEY_CHARS)) : '',
+                'url' => isset($rawItem['url']) ? esc_url_raw(substr((string) $rawItem['url'], 0, self::MAX_URL_CHARS)) : '',
+                'source_url' => isset($rawItem['sourceUrl']) ? esc_url_raw(substr((string) $rawItem['sourceUrl'], 0, self::MAX_URL_CHARS)) : '',
                 'text' => isset($rawItem['text']) ? sanitize_textarea_field(mb_substr((string) $rawItem['text'], 0, self::MAX_TEXT_CHARS)) : '',
             ];
+            // Identical items are reconstructed once.
+            $items[hash('sha256', (string) wp_json_encode($item))] = $item;
         }
 
         wp_send_json_success([
-            'contexts' => $this->markdownContextReconstructor->reconstructBatch($items),
+            'contexts' => $this->markdownContextReconstructor->reconstructBatch(array_values($items)),
         ]);
     }
 }

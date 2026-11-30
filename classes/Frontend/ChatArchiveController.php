@@ -38,6 +38,7 @@ final class ChatArchiveController {
 
     public function ajaxSearch(): void {
         $this->authorize();
+        GuestRateLimiter::enforceRequestsForUser(get_current_user_id());
         $query = sanitize_text_field((string) wp_unslash($_POST['query'] ?? ''));
         if ($query === '') {
             wp_send_json_success([]);
@@ -70,7 +71,8 @@ final class ChatArchiveController {
     }
 
     private function canViewPrivate(): bool {
-        return current_user_can('manage_options');
+        // Private chats are for people cleared for private posts and pages.
+        return current_user_can('read_private_posts') && current_user_can('read_private_pages');
     }
 
     private function enqueueAssets(): void {
@@ -95,7 +97,7 @@ final class ChatArchiveController {
             true
         );
         wp_localize_script('geweb-ai-search-chat-archive', 'gewebChatArchive', [
-            'ajaxUrl' => admin_url('admin-ajax.php'),
+            'ajaxUrl' => admin_url('admin-ajax.php', 'relative'),
             'nonce' => wp_create_nonce(self::NONCE_ACTION),
             'canViewPrivate' => $this->canViewPrivate(),
         ]);

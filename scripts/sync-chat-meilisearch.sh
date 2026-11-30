@@ -48,8 +48,8 @@ main() {
     trap 'cleanup "$?"' EXIT
     trap 'cleanup 130' INT TERM
     sed "s|__GEWEB_CHAT_MEILI_TOKEN__|${token}|g" "$ENDPOINT_TEMPLATE" >"${transfer_dir}/${endpoint_name}"
-    scp -- "${transfer_dir}/${endpoint_name}" "${SSH_TARGET}:${remote_endpoint}" >/dev/null
-    ssh -- "$SSH_TARGET" "docker cp '$remote_endpoint' '$WORDPRESS_CONTAINER:$PLUGIN_DIR/$endpoint_name'" >/dev/null
+    ssh -- "$SSH_TARGET" "umask 077 && cat > '$remote_endpoint'" < "${transfer_dir}/${endpoint_name}" >/dev/null
+    ssh -- "$SSH_TARGET" "docker cp '$remote_endpoint' '$WORDPRESS_CONTAINER:$PLUGIN_DIR/$endpoint_name'; docker exec -u 0 '$WORDPRESS_CONTAINER' chmod 0644 '$PLUGIN_DIR/$endpoint_name'; rm -f '$remote_endpoint'" >/dev/null
     local response
     response="$(printf '%s' "$token" | ssh -- "$SSH_TARGET" "curl -fsS --max-time 900 --resolve '$SITE_DOMAIN:443:127.0.0.1' -X POST --data-urlencode token@- 'https://$SITE_DOMAIN/wp-content/plugins/geweb-ai-search/$endpoint_name'")"
     echo "$response"

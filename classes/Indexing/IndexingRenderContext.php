@@ -43,7 +43,8 @@ class IndexingRenderContext {
     public static function runAsIndexingUser(callable $callback) {
         $previousUserId = get_current_user_id();
         $indexingUserId = self::resolveIndexingUserId();
-        $switchUser = $indexingUserId > 0 && $indexingUserId !== $previousUserId;
+        // 0 renders as a visitor; a negative id keeps the current user.
+        $switchUser = $indexingUserId >= 0 && $indexingUserId !== $previousUserId;
         $previousDisplayErrors = ini_get('display_errors');
 
         ini_set('display_errors', '0');
@@ -73,10 +74,11 @@ class IndexingRenderContext {
 
     /**
      * The user whose view of the content gets indexed. Defaults to the
-     * administrator with the lowest ID; 0 keeps the current user.
+     * administrator with the lowest ID (the index serves logged-in members
+     * only); 0 renders as a visitor, -1 keeps the current user.
      */
     public static function resolveIndexingUserId(): int {
-        $defaultUserId = 0;
+        $defaultUserId = -1;
         $administrators = get_users([
             'role' => 'administrator',
             'number' => 1,
@@ -91,8 +93,8 @@ class IndexingRenderContext {
         /**
          * Filters the user ID used to render content for indexing.
          *
-         * @param int $defaultUserId Lowest-ID administrator, or 0 when there is none.
+         * @param int $defaultUserId Lowest-ID administrator, or -1 (keep the current user) when there is none.
          */
-        return max(0, (int) apply_filters(self::FILTER_INDEXING_USER_ID, $defaultUserId));
+        return max(-1, (int) apply_filters(self::FILTER_INDEXING_USER_ID, $defaultUserId));
     }
 }

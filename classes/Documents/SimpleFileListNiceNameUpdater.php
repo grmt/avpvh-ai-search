@@ -19,7 +19,7 @@ class SimpleFileListNiceNameUpdater {
             return null;
         }
 
-        $value = maybe_unserialize($row['option_value']);
+        $value = SimpleFileListSupport::safeUnserialize($row['option_value']);
         if (!is_array($value)) {
             return null;
         }

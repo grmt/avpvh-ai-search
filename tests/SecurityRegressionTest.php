@@ -104,13 +104,11 @@ final class SecurityRegressionTest extends TestCase {
         self::assertSame('', (new MarkdownContextReconstructor($cache))->reconstructForUrl('123.md', 'some private table'));
     }
 
-    public function testGuestsCanOnlyReadPublicUnscopedSourcesWhenEnabled(): void {
+    public function testGuestsCannotReadAnySource(): void {
         $GLOBALS['security_user'] = 0;
-        $GLOBALS['avpvh_test_options']['geweb_aisearch_allow_guests'] = '1';
         self::assertFalse(SourcePostAccess::currentUserCanRead(123));
         $GLOBALS['security_post_meta'][123]['workspace_id'] = '';
-        self::assertTrue(SourcePostAccess::currentUserCanRead(123));
-        $GLOBALS['avpvh_test_options']['geweb_aisearch_allow_guests'] = '0';
+        $GLOBALS['avpvh_test_options']['geweb_aisearch_allow_guests'] = '1';
         self::assertFalse(SourcePostAccess::currentUserCanRead(123));
     }
 
@@ -147,9 +145,8 @@ final class SecurityRegressionTest extends TestCase {
         $attachment->post_parent = 456;
         self::assertFalse(SourcePostAccess::currentUserCanRead(456));
         $attachment->post_parent = 0;
-        $GLOBALS['security_user'] = 0;
-        update_option('geweb_aisearch_allow_guests', '1');
         self::assertTrue(SourcePostAccess::currentUserCanRead(456));
+        $GLOBALS['security_post_meta'][123]['workspace_id'] = 'c';
         $attachment->post_parent = 123;
         self::assertFalse(SourcePostAccess::currentUserCanRead(456));
         $GLOBALS['security_post_meta'][123]['workspace_id'] = '';
@@ -224,16 +221,6 @@ final class SecurityRegressionTest extends TestCase {
         $key = UserScope::getUserScopedOptionName('geweb_aisearch_conversations');
         $GLOBALS['security_transients'][$key]['expires'] = time() - 1;
         self::assertSame([], UserScope::getUserScopedOption('geweb_aisearch_conversations', []));
-    }
-
-    public function testGuestLimitsSurviveCookieRotation(): void {
-        $_SERVER['REMOTE_ADDR'] = '192.0.2.1';
-        for ($index = 0; $index < 5; $index++) {
-            $_COOKIE = ['geweb_ai_scope' => 'different-' . $index];
-            GuestRateLimiter::enforce('geweb_ai_chat');
-        }
-        $this->expectExceptionCode(429);
-        GuestRateLimiter::enforce('geweb_ai_chat');
     }
 
     public function testExternalEncryptionKeyDoesNotCreateDatabaseKey(): void {

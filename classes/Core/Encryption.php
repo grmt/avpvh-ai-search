@@ -71,7 +71,13 @@ class Encryption {
             $generated = base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES));
             if (!add_option(self::OPTION_KEY, $generated, '', false)) {
                 wp_cache_delete(self::OPTION_KEY, 'options');
-                $generated = (string) get_option(self::OPTION_KEY, $generated);
+                $existing = (string) get_option(self::OPTION_KEY, '');
+                if ($existing !== '') {
+                    $generated = $existing;
+                } else {
+                    // An empty stored value is no key: replace it.
+                    update_option(self::OPTION_KEY, $generated, false);
+                }
             }
             $key = $generated;
         }

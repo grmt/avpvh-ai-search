@@ -53,6 +53,11 @@ if (!class_exists('wpdb')) {
             return 1;
         }
 
+        public function replace(string $table, array $data, $format = null): int {
+            $this->writes[] = ['replace ' . $table, $data];
+            return 1;
+        }
+
         public function delete(string $table, array $where, $format = null): int {
             $this->writes[] = ['delete ' . $table, $where];
             return 1;

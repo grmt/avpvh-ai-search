@@ -100,7 +100,7 @@ class GeminiStoreClient {
             return;
         }
 
-        self::assertValidStoreName($storeName);
+        GeminiResourceName::assertStoreName($storeName);
         StoreSiteBinding::assertWritable($storeName);
         $this->deleteStoreByName($storeName);
 
@@ -161,7 +161,7 @@ class GeminiStoreClient {
     public function getStoreDocuments(string $storeName, bool $forceRefresh = false): array {
         $storeName = trim($storeName);
         if ($storeName !== '') {
-            self::assertValidStoreName($storeName);
+            GeminiResourceName::assertStoreName($storeName);
         }
         $cached = $storeName !== '' ? $this->getCachedStoreDocuments($storeName) : null;
         $cacheTimeBefore = $storeName !== '' ? $this->getCachedStoreDocumentsCacheTime($storeName) : 0;
@@ -192,7 +192,7 @@ class GeminiStoreClient {
     }
 
     private function deleteStoreByName(string $storeName): void {
-        self::assertValidStoreName($storeName);
+        GeminiResourceName::assertStoreName($storeName);
         if ($this->apiKey === '') {
             throw new ConfigurationException('Configuration error');
         }
@@ -217,12 +217,6 @@ class GeminiStoreClient {
         }
 
         $this->clearStoresCache();
-    }
-
-    public static function assertValidStoreName(string $storeName): void {
-        if (!preg_match('#^fileSearchStores/[A-Za-z0-9_-]+$#D', $storeName)) {
-            throw new GeminiStoreClientException('Invalid Gemini store resource name.');
-        }
     }
 
     /**
@@ -402,7 +396,7 @@ class GeminiStoreClient {
     }
 
     private function countStoreDocuments(string $storeName): int {
-        self::assertValidStoreName($storeName);
+        GeminiResourceName::assertStoreName($storeName);
         $count = 0;
         $pageToken = '';
 
@@ -428,7 +422,7 @@ class GeminiStoreClient {
      * @return array<int,array<string,string>>
      */
     private function listStoreDocuments(string $storeName): array {
-        self::assertValidStoreName($storeName);
+        GeminiResourceName::assertStoreName($storeName);
         $items = [];
         $pageToken = '';
 

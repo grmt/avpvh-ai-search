@@ -45,7 +45,7 @@ class UninstallCleanup {
     }
 
     private static function deleteRemoteStore(string $storeName, string $suffix): void {
-        if (!preg_match('#^fileSearchStores/[A-Za-z0-9_-]+$#D', $storeName) || !StoreSiteBinding::isWritable($storeName)) {
+        if (!GeminiResourceName::isStoreName($storeName) || !StoreSiteBinding::isWritable($storeName)) {
             return;
         }
         $keySuffix = str_starts_with($suffix, '__workspacecfg_') ? $suffix : '';

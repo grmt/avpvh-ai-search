@@ -1,14 +1,14 @@
 <?php
 declare(strict_types=1);
 
-use Geweb\AISearch\{AdminPageConfigBuilder, AiChatJobStore, ChatMeilisearchService, ConversationAjaxController, ConversationManager, FrontendAiPromptManager, Gemini, GeminiStoreClient, GeminiStoreClientException, GeminiUploadClient, GeminiVisionClient, GuestRateLimiter, ImageOcrService, ReferencedDocumentGeminiUploadService, SimpleFileListSupport, UserScope, WP, WPAjaxTrait, XlsxMarkdownExtractor};
+use Geweb\AISearch\{AdminPageConfigBuilder, Encryption, GuestAccess, MarkdownCacheStore, ReferencedDocumentMarkdownCacheStore, WorkspaceMembershipService, AiChatJobStore, ChatMeilisearchService, ConversationAjaxController, ConversationManager, FrontendAiPromptManager, Gemini, GeminiStoreClient, GeminiStoreClientException, GeminiUploadClient, GeminiVisionClient, GuestRateLimiter, ImageOcrService, ReferencedDocumentGeminiUploadService, SimpleFileListSupport, UserScope, WP, WPAjaxTrait, XlsxMarkdownExtractor};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/security-stubs.php';
 
-if (!function_exists('add_action')) { function add_action(string $hook, $callback, int $priority = 10, int $args = 1): void { $GLOBALS['security_actions'][] = $hook; } }
-if (!function_exists('wp_next_scheduled')) { function wp_next_scheduled(string $hook) { return $GLOBALS['security_scheduled'][$hook] ?? false; } }
-if (!function_exists('wp_schedule_event')) { function wp_schedule_event(int $time, string $recurrence, string $hook): bool { $GLOBALS['security_scheduled'][$hook] = $time; return true; } }
+if (!function_exists('add_action')) { function add_action(string $hook, $callback, int $priority = 10, int $args = 1): void { $GLOBALS['security_actions'][$hook] = $callback; } }
+if (!function_exists('wp_next_scheduled')) { function wp_next_scheduled(string $hook, array $args = []) { return $GLOBALS['security_scheduled'][$hook] ?? false; } }
+if (!function_exists('wp_schedule_event')) { function wp_schedule_event(int $time, string $recurrence, string $hook, array $args = [], bool $wpError = false): bool { $GLOBALS['security_scheduled'][$hook] = $time; return true; } }
 if (!function_exists('delete_expired_transients')) { function delete_expired_transients(bool $force = false): void { $GLOBALS['security_expired_cleanups'] = ($GLOBALS['security_expired_cleanups'] ?? 0) + 1; } }
 if (!function_exists('wp_check_invalid_utf8')) { function wp_check_invalid_utf8(string $text, bool $strip = false): string { return $text; } }
 if (!function_exists('wp_kses_allowed_html')) { function wp_kses_allowed_html(string $context = ''): array { return ['p' => [], 'div' => [], 'ul' => [], 'span' => [], 'sup' => []]; } }
@@ -277,5 +277,62 @@ final class AuditEndpointsTest extends TestCase {
         unset($archive);
         $this->expectException(Geweb\AISearch\XlsxMarkdownExtractionException::class);
         (new ReflectionMethod(XlsxMarkdownExtractor::class, 'listArchiveEntries'))->invoke(new XlsxMarkdownExtractor(), $path);
+    }
+
+    public function testGuestAjaxWrapperChecksAccessNonceAndLimits(): void {
+        $handled = 0;
+        GuestAccess::registerFrontendAjax('geweb_search', static function () use (&$handled): void { $handled++; });
+        GuestAccess::registerFrontendAjax('geweb_get_nonce', static function () use (&$handled): void { $handled++; });
+        self::assertArrayHasKey('wp_ajax_geweb_search', $GLOBALS['security_actions']);
+        $guestSearch = $GLOBALS['security_actions']['wp_ajax_nopriv_geweb_search'];
+        $guestNonce = $GLOBALS['security_actions']['wp_ajax_nopriv_geweb_get_nonce'];
+
+        self::assertSame(401, self::expectJsonError($guestSearch));
+        update_option('geweb_aisearch_allow_guests', '1');
+        $guestSearch();
+        $guestNonce();
+        self::assertSame(2, $handled);
+    }
+
+    public function testWorkspaceMetaHooksAndGuestStorageCleanup(): void {
+        WorkspaceMembershipService::registerHooks();
+        $GLOBALS['security_user'] = 0;
+        UserScope::updateUserScopedOption('geweb_aisearch_conversations', ['chat']);
+        UserScope::deleteUserScopedOption('geweb_aisearch_conversations');
+        self::assertSame([], UserScope::getUserScopedOption('geweb_aisearch_conversations', []));
+    }
+
+    public function testEncryptionKeyIsCreatedOnceAndEmptyValuesReplaced(): void {
+        putenv('GEWEB_AISEARCH_ENCRYPTION_KEY');
+        $cipher = Encryption::encrypt('secret');
+        $key = get_option('geweb_aisearch_encryption_key');
+        self::assertSame(32, strlen(base64_decode((string) $key, true)));
+        self::assertSame('secret', Encryption::decrypt($cipher));
+        self::assertSame($key, get_option('geweb_aisearch_encryption_key'));
+
+        update_option('geweb_aisearch_encryption_key', '');
+        self::assertSame('again', Encryption::decrypt(Encryption::encrypt('again')));
+        self::assertNotSame('', get_option('geweb_aisearch_encryption_key'));
+    }
+
+    public function testMarkdownCachesQueryTheirOwnTables(): void {
+        require_once __DIR__ . '/scripted-wpdb.php';
+        $db = new wpdb();
+        $db->script = [
+            ['/^SHOW TABLES LIKE /', static fn(string $q): string => trim(preg_replace("/^SHOW TABLES LIKE '([^']+)'.*/s", '$1', $q), "'")],
+            ['/^SELECT markdown FROM/', '# Cached'],
+            ['/^SELECT (LENGTH|OCTET_LENGTH|CHAR_LENGTH)/i', 8],
+            ['/^SELECT display_name FROM/', 'Minutes.pdf'],
+        ];
+        $GLOBALS['wpdb'] = $db;
+        $posts = new MarkdownCacheStore();
+        self::assertSame('# Cached', $posts->getMarkdown(5));
+        $posts->getMarkdownBytes(5);
+        $posts->deleteMarkdown(5);
+        $files = new ReferencedDocumentMarkdownCacheStore();
+        self::assertSame('# Cached', $files->getMarkdown('hash'));
+        self::assertSame('Minutes.pdf', $files->getDisplayName('hash'));
+        self::assertNotEmpty($db->queriesMatching('/FROM `wp_geweb_ai_markdown_cache` WHERE owner_key = /'));
+        self::assertNotEmpty($db->queriesMatching('/FROM `wp_geweb_ai_document_markdown_cache` WHERE owner_key = /'));
     }
 }

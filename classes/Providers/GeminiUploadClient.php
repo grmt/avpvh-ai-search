@@ -76,9 +76,7 @@ class GeminiUploadClient {
             throw new ConfigurationException('Configuration error');
         }
 
-        if (preg_match('#^fileSearchStores/[A-Za-z0-9_-]+/documents/[A-Za-z0-9_-]+$#D', $documentName) !== 1) {
-            throw new \InvalidArgumentException('Invalid Gemini document name.');
-        }
+        GeminiResourceName::assertDocumentName($documentName);
         $url = $this->apiBase . '/' . $documentName . '?force=1';
         $response = wp_remote_request($url, [
             'method' => 'DELETE',

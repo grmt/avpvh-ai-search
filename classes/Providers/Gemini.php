@@ -155,10 +155,7 @@ class Gemini implements AIProviderInterface {
         // Document names are "fileSearchStores/{store}/documents/{id}": nothing else
         // may reach the URL, and the store must belong to this site.
         $documentName = ltrim(trim($documentName), '/');
-        if (preg_match('#^(fileSearchStores/[A-Za-z0-9_-]+)/documents/[A-Za-z0-9_-]+$#D', $documentName, $matches) !== 1) {
-            throw new \InvalidArgumentException('Invalid Gemini document name.');
-        }
-        StoreSiteBinding::assertWritable($matches[1]);
+        StoreSiteBinding::assertWritable(GeminiResourceName::assertDocumentName($documentName));
         $this->createUploadClient()->deleteDocument($documentName);
     }
 

@@ -275,10 +275,10 @@ final class SecurityRegressionTest extends TestCase {
     }
 
     public function testStoreResourceNamesRejectPathsAndQueryStrings(): void {
-        Geweb\AISearch\GeminiStoreClient::assertValidStoreName('fileSearchStores/valid_name-123');
+        Geweb\AISearch\GeminiResourceName::assertStoreName('fileSearchStores/valid_name-123');
         foreach (['../models', 'fileSearchStores/id?key=value', '/fileSearchStores/id', 'fileSearchStores/id/documents'] as $name) {
             try {
-                Geweb\AISearch\GeminiStoreClient::assertValidStoreName($name);
+                Geweb\AISearch\GeminiResourceName::assertStoreName($name);
                 self::fail('Invalid resource name should be rejected.');
             } catch (Geweb\AISearch\GeminiStoreClientException $error) {
                 self::assertSame('Invalid Gemini store resource name.', $error->getMessage());

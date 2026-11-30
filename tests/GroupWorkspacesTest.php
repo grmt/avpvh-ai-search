@@ -22,6 +22,11 @@ if (!class_exists('WP_Query')) {
     }
 }
 if (!function_exists('add_action')) { function add_action(string $hook, $callback, int $priority = 10, int $args = 1): void { $GLOBALS['security_actions'][$hook] = $callback; } }
+if (!class_exists('WP_Comment_Query')) {
+    class WP_Comment_Query {
+        public array $query_vars = [];
+    }
+}
 if (!function_exists('get_userdata')) { function get_userdata(int $id) { return $id > 0 ? new WP_User($id, 'User ' . $id) : false; } }
 if (!function_exists('get_queried_object_id')) { function get_queried_object_id(): int { return $GLOBALS['security_queried'] ?? 0; } }
 if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return ($GLOBALS['security_queried'] ?? 0) > 0; } }
@@ -56,7 +61,21 @@ final class GroupWorkspacesTest extends TestCase {
                 'press' => ['workspace_id' => 'press', 'name' => 'Press'],
             ],
         ];
-        $GLOBALS['wpdb'] = new SecurityTestWpdb();
+        $GLOBALS['wpdb'] = new class extends SecurityTestWpdb {
+            public string $postmeta = 'wp_postmeta';
+            public function get_results(string $query, $output = ARRAY_A): array {
+                if (!str_contains($query, 'FROM `wp_postmeta`') && !str_contains($query, "FROM 'wp_postmeta'")) {
+                    return parent::get_results($query, $output);
+                }
+                $rows = [];
+                foreach ($GLOBALS['security_post_meta'] as $postId => $meta) {
+                    if (($meta['workspace_id'] ?? '') !== '') {
+                        $rows[] = ['post_id' => $postId, 'meta_value' => $meta['workspace_id']];
+                    }
+                }
+                return $rows;
+            }
+        };
         $GLOBALS['wp_query'] = new WP_Query();
         $_POST = [];
     }
@@ -222,8 +241,9 @@ final class GroupWorkspacesTest extends TestCase {
         $page->ID = 51;
         self::assertSame('response', $visibility->filterRestPage('response', $page));
 
+        // The hidden list is computed once per request, for its one user.
         $GLOBALS['security_user'] = 0;
-        self::assertFalse($visibility->currentUserCanView(51));
+        self::assertFalse((new WorkspacePageVisibility())->currentUserCanView(51));
     }
 
     public function testPageQueriesOnlyListPagesOfOwnWorkspaces(): void {
@@ -287,5 +307,71 @@ final class GroupWorkspacesTest extends TestCase {
         $displayName = new ReflectionMethod(ConversationSharing::class, 'displayName');
         self::assertSame('', $displayName->invoke(null, 0));
         self::assertSame('User 7', $displayName->invoke(null, 7));
+    }
+
+    public function testAttachmentsCommentsAndEmbedsOfHiddenPagesAreHidden(): void {
+        $GLOBALS['security_post_meta'][50] = ['workspace_id' => 'press'];
+        $attachment = new WP_Post();
+        $attachment->post_type = 'attachment';
+        $attachment->post_parent = 50;
+        $GLOBALS['security_posts'][60] = $attachment;
+        $visibility = new WorkspacePageVisibility();
+
+        self::assertSame([50], $visibility->getHiddenPageIds());
+        self::assertFalse($visibility->currentUserCanView(60));
+        self::assertSame(0, $visibility->filterEmbedPostId(50));
+        self::assertSame(51, $visibility->filterEmbedPostId(51));
+
+        $comments = new WP_Comment_Query();
+        $comments->query_vars['post__not_in'] = [7];
+        $visibility->filterCommentQuery($comments);
+        self::assertSame([7, 50], $comments->query_vars['post__not_in']);
+
+        $media = new WP_Query(['post_type' => 'attachment']);
+        $visibility->filterQuery($media);
+        self::assertSame([50], $media->get('post_parent__not_in'));
+        self::assertSame('', $media->get('meta_query'));
+    }
+
+    public function testFormerMembersNoLongerShareButCanUnshare(): void {
+        $owner = $this->saveChat(1, 'chat-1', 'Budget 2027?');
+        $sharing = new ConversationSharing();
+        $sharing->setShared($owner, 'chat-1', 'board', true);
+
+        $GLOBALS['security_user_meta'][1]['geweb_ai_workspace_memberships'] = [['workspace_id' => 'press', 'role' => 'member']];
+        $GLOBALS['security_user'] = 2;
+        self::assertSame([], $sharing->getSharedSummaries());
+
+        $GLOBALS['security_user'] = 1;
+        self::assertNull($sharing->setShared($owner, 'chat-1', 'board', true));
+        self::assertSame([], $sharing->setShared($owner, 'chat-1', 'board', false));
+    }
+
+    public function testOneMemberCannotCrowdOutTheGroup(): void {
+        $index = [];
+        for ($n = 0; $n < 60; $n++) {
+            $index['1:c' . $n] = ['owner_id' => 1, 'conversation_id' => 'c' . $n, 'shared_at' => $n];
+        }
+        $index['2:other'] = ['owner_id' => 2, 'conversation_id' => 'other', 'shared_at' => 1];
+        $limited = (new ReflectionMethod(ConversationSharing::class, 'limitPerOwner'))->invoke(null, $index, 1);
+        self::assertCount(51, $limited);
+        self::assertArrayHasKey('2:other', $limited);
+        self::assertArrayHasKey('1:c0', $limited);
+        self::assertArrayNotHasKey('1:c59', $limited);
+    }
+
+    public function testChatsThatFallOffTheListAreUnshared(): void {
+        $owner = $this->saveChat(1, 'old-chat', 'Oldest question');
+        $sharing = new ConversationSharing();
+        $sharing->setShared($owner, 'old-chat', 'board', true);
+        $store = new ReflectionMethod($owner, 'storeTrimmedConversations');
+        $conversations = [];
+        for ($n = 0; $n < 50; $n++) {
+            $conversations['new-' . $n] = ['id' => 'new-' . $n, 'last_used_at' => 1000 - $n];
+        }
+        $conversations['old-chat'] = $owner->getOwnConversation('old-chat');
+        $store->invoke($owner, $conversations);
+        self::assertNull($owner->getOwnConversation('old-chat'));
+        self::assertSame([], get_option(UserScope::getOptionNameForScope('geweb_aisearch_shared_conversations', 'workspace_board')));
     }
 }

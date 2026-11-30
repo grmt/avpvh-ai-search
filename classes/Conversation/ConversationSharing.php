@@ -12,7 +12,8 @@ defined('ABSPATH') || exit;
  */
 class ConversationSharing {
     private const OPTION_SHARED_INDEX = 'geweb_aisearch_shared_conversations';
-    private const MAX_SHARED_PER_WORKSPACE = 500;
+    private const MAX_SHARED_PER_WORKSPACE = 2000;
+    private const MAX_SHARED_PER_OWNER = 50;
 
     private WorkspaceMembershipService $memberships;
 
@@ -45,7 +46,12 @@ class ConversationSharing {
         $userId = get_current_user_id();
         $workspaceId = WorkspaceRegistry::normalizeWorkspaceId($workspaceId);
         $conversation = $conversations->getOwnConversation($conversationId);
-        if ($userId <= 0 || $conversation === null || !$this->memberships->userBelongsToWorkspace($userId, $workspaceId)) {
+        // Sharing needs membership; stopping a share is always allowed, also
+        // after the owner left the group.
+        $isListed = $conversation !== null && in_array($workspaceId, self::sharedWorkspaceIds($conversation), true);
+        $allowed = $userId > 0 && $conversation !== null
+            && ((!$shared && $isListed) || $this->memberships->userBelongsToWorkspace($userId, $workspaceId));
+        if (!$allowed) {
             return null;
         }
 
@@ -140,7 +146,10 @@ class ConversationSharing {
      * @return array<string,mixed>|null
      */
     private function resolveShared(int $ownerId, string $conversationId, string $workspaceId): ?array {
-        $conversation = $ownerId > 0 ? ConversationManager::findConversationOfUser($ownerId, $conversationId) : null;
+        // An owner who left the group no longer shares with it.
+        $conversation = $ownerId > 0 && $this->memberships->userBelongsToWorkspace($ownerId, $workspaceId)
+            ? ConversationManager::findConversationOfUser($ownerId, $conversationId)
+            : null;
         return $conversation !== null && in_array($workspaceId, self::sharedWorkspaceIds($conversation), true)
             ? $conversation
             : null;
@@ -152,8 +161,25 @@ class ConversationSharing {
         unset($index[$key]);
         if ($shared) {
             $index = [$key => ['owner_id' => $ownerId, 'conversation_id' => $conversationId, 'shared_at' => time()]] + $index;
+            $index = self::limitPerOwner($index, $ownerId);
         }
         update_option(self::indexOptionName($workspaceId), array_slice($index, 0, self::MAX_SHARED_PER_WORKSPACE, true), false);
+    }
+
+    /**
+     * One member cannot crowd out the others: keep each owner's newest shares only.
+     *
+     * @param array<string,array<string,mixed>> $index
+     * @return array<string,array<string,mixed>>
+     */
+    private static function limitPerOwner(array $index, int $ownerId): array {
+        $count = 0;
+        foreach ($index as $key => $entry) {
+            if ((int) ($entry['owner_id'] ?? 0) === $ownerId && ++$count > self::MAX_SHARED_PER_OWNER) {
+                unset($index[$key]);
+            }
+        }
+        return $index;
     }
 
     /** @return array<string,array{owner_id:int,conversation_id:string,shared_at:int}> */

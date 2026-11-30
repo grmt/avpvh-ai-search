@@ -7,6 +7,7 @@ defined('ABSPATH') || exit;
  * the front end; the daily cleanup still removes storage from the guest era. */
 class GuestRateLimiter {
     private const CLEANUP_HOOK = 'geweb_aisearch_guest_cleanup';
+    private const CHAT_SLOT_WINDOW = 600;
 
     public static function registerHooks(): void {
         add_action(self::CLEANUP_HOOK, [self::class, 'cleanup']);
@@ -31,11 +32,43 @@ class GuestRateLimiter {
         wp_send_json_error(['message' => __('Request limit reached. Please try again later.', 'avpvh-ai-search')], 429);
     }
 
+    /** General request limit for signed-in users other than administrators. */
+    public static function enforceRequestsForUser(int $userId): void {
+        if ($userId > 0 && !user_can($userId, 'manage_options')
+            && !self::consume('user_requests_' . $userId, 120, MINUTE_IN_SECONDS)) {
+            self::reject();
+        }
+    }
+
+    /**
+     * At most two AI chats per user run at once. A slot left behind by a worker
+     * that died frees itself when its ten-minute window ends.
+     */
+    public static function acquireChatSlot(int $userId): bool {
+        return $userId <= 0 || user_can($userId, 'manage_options')
+            || self::consume('user_active_chats_' . $userId, 2, self::CHAT_SLOT_WINDOW);
+    }
+
+    public static function releaseChatSlot(int $userId): void {
+        if ($userId <= 0 || user_can($userId, 'manage_options')) {
+            return;
+        }
+        global $wpdb;
+        $wpdb->query($wpdb->prepare(
+            'UPDATE %i SET option_value = CAST(option_value AS UNSIGNED) - 1 WHERE option_name = %s AND CAST(option_value AS UNSIGNED) > 0',
+            $wpdb->options, self::bucketOptionName('user_active_chats_' . $userId, self::CHAT_SLOT_WINDOW)
+        ));
+    }
+
+    private static function bucketOptionName(string $key, int $windowSeconds): string {
+        return '_transient_geweb_aisearch_guest_rate_' . hash('sha256', $key . ':' . (int) floor(time() / $windowSeconds));
+    }
+
     public static function consume(string $key, int $limit, int $windowSeconds): bool {
         global $wpdb;
         $bucket = (int) floor(time() / $windowSeconds);
-        $transient = 'geweb_aisearch_guest_rate_' . hash('sha256', $key . ':' . $bucket);
-        $option = '_transient_' . $transient;
+        $option = self::bucketOptionName($key, $windowSeconds);
+        $transient = substr($option, strlen('_transient_'));
         // Use the database even with an external object cache: UPDATE provides
         // a conditional atomic increment instead of a read/write race.
         if (add_option($option, '0', '', false)) {

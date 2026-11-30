@@ -131,7 +131,8 @@ class AdminPreloadProgress {
     }
 
     private static function updateStep(string $jobId, string $step, string $status, string $message): void {
-        $job = self::load($jobId);
+        // Steps are written from the starting administrator's own requests.
+        $job = self::get($jobId);
         if (!is_array($job)) {
             return;
         }

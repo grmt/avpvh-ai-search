@@ -111,6 +111,8 @@ class AdminSettingsManager {
 
         if (isset($_POST['geweb_ai_search_model'])) {
             $submittedModel = sanitize_text_field(wp_unslash($_POST['geweb_ai_search_model']));
+            // The model id ends up in request URLs; an invalid one is refused here already.
+            GeminiModelRules::assertValidModelName($submittedModel);
             $provider = ProviderFactory::make();
             UserScope::updateWorkspaceConfigOption('geweb_aisearch_model', $submittedModel, false);
 

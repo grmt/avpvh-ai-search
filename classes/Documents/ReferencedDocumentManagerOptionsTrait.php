@@ -24,6 +24,10 @@ trait ReferencedDocumentManagerOptionsTrait {
     }
 
     public function saveReferencedDocumentSelectionTarget(string $fileHash, bool $include): void {
+        // Private chats are never selected for the shared store.
+        if ($include && (($this->findReferenceByHash($fileHash) ?? [])['chat_visibility'] ?? '') === 'private') {
+            return;
+        }
         $targets = $this->getReferencedDocumentSelectionTargets();
         $targets[sanitize_text_field($fileHash)] = $include;
         UserScope::updateGroupScopedOption('geweb_aisearch_referenced_document_selection_targets', $targets, false);

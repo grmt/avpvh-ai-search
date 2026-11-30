@@ -9,6 +9,9 @@ class ConversationManager {
     private const MAX_STRUCTURE_STRING_CHARS = 20000;
     private const MAX_MESSAGE_EXTRA_BYTES = 262144;
     private const MAX_CONVERSATION_BYTES = 2097152;
+    private const MAX_MESSAGE_CHARS = 200000;
+    private const MAX_SUMMARY_CHARS = 300;
+    private const MAX_CONTEXT_SUMMARY_CHARS = 20000;
 
     private const OPTION_CONVERSATIONS = 'geweb_aisearch_conversations';
     private const DEFAULT_CONVERSATION_LIMIT = 50;
@@ -84,6 +87,20 @@ class ConversationManager {
     }
 
     /**
+     * Keep the newest chats; chats that fall off are no longer shared.
+     *
+     * @param array<string,array<string,mixed>> $conversations
+     */
+    private function storeTrimmedConversations(array $conversations): void {
+        $kept = array_slice($conversations, 0, self::DEFAULT_CONVERSATION_LIMIT, true);
+        UserScope::updateUserScopedOption(self::OPTION_CONVERSATIONS, $kept, false);
+        $sharing = new ConversationSharing();
+        foreach (array_diff_key($conversations, $kept) as $conversationId => $dropped) {
+            $sharing->forget(get_current_user_id(), (string) $conversationId, ConversationSharing::sharedWorkspaceIds((array) $dropped));
+        }
+    }
+
+    /**
      * One of the current user's own chats.
      *
      * @return array<string,mixed>|null
@@ -132,7 +149,8 @@ class ConversationManager {
         }
 
         $normalizedMessages = $this->enforceStoredContextLimits($this->normalizeConversationMessages($messages));
-        $normalizedSummary = trim($summary);
+        $normalizedSummary = trim(mb_substr($summary, 0, self::MAX_SUMMARY_CHARS));
+        $contextSummary = mb_substr($contextSummary, 0, self::MAX_CONTEXT_SUMMARY_CHARS);
         if ($normalizedSummary === '') {
             $normalizedSummary = (new ConversationFrontendExporter())->buildSummary($normalizedMessages);
         }
@@ -172,7 +190,7 @@ class ConversationManager {
             return ((int) ($b['last_used_at'] ?? 0)) <=> ((int) ($a['last_used_at'] ?? 0));
         });
 
-        UserScope::updateUserScopedOption(self::OPTION_CONVERSATIONS, array_slice($conversations, 0, self::DEFAULT_CONVERSATION_LIMIT, true), false);
+        $this->storeTrimmedConversations($conversations);
         AdminViewRevision::touchChats();
 
         return $conversation;
@@ -388,7 +406,7 @@ class ConversationManager {
             return ((int) ($b['last_used_at'] ?? 0)) <=> ((int) ($a['last_used_at'] ?? 0));
         });
 
-        UserScope::updateUserScopedOption(self::OPTION_CONVERSATIONS, array_slice($conversations, 0, self::DEFAULT_CONVERSATION_LIMIT, true), false);
+        $this->storeTrimmedConversations($conversations);
         AdminViewRevision::touchChats();
     }
 
@@ -420,7 +438,7 @@ class ConversationManager {
 
         $role = isset($message['role']) ? (string) $message['role'] : 'user';
         $rawContent = $message['content'] ?? $message['answer'] ?? $message['text'] ?? $message['message'] ?? '';
-        $content = trim((string) $rawContent);
+        $content = trim(mb_substr((string) $rawContent, 0, self::MAX_MESSAGE_CHARS));
         if ($content === '') {
             return null;
         }

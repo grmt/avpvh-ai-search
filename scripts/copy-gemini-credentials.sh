@@ -82,9 +82,9 @@ prepare_endpoint() {
 }
 
 install_endpoint() {
-    scp -- "${transfer_dir}/${endpoint_name}" "${SSH_TARGET}:${remote_endpoint}" >/dev/null
+    ssh -- "$SSH_TARGET" "umask 077 && cat > '$remote_endpoint'" < "${transfer_dir}/${endpoint_name}" >/dev/null
     ssh -- "$SSH_TARGET" \
-        "docker cp '$remote_endpoint' '$SOURCE_CONTAINER:$PLUGIN_DIR/$endpoint_name'; docker cp '$remote_endpoint' '$TARGET_CONTAINER:$PLUGIN_DIR/$endpoint_name'" \
+        "docker cp '$remote_endpoint' '$SOURCE_CONTAINER:$PLUGIN_DIR/$endpoint_name'; docker exec -u 0 '$SOURCE_CONTAINER' chmod 0644 '$PLUGIN_DIR/$endpoint_name'; docker cp '$remote_endpoint' '$TARGET_CONTAINER:$PLUGIN_DIR/$endpoint_name'; docker exec -u 0 '$TARGET_CONTAINER' chmod 0644 '$PLUGIN_DIR/$endpoint_name'; rm -f '$remote_endpoint'" \
         >/dev/null
 }
 

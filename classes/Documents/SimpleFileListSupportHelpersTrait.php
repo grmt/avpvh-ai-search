@@ -173,7 +173,7 @@ trait SimpleFileListSupportHelpersTrait {
         // and nothing elsewhere under ABSPATH.
         $realPath = $candidate !== '' ? ReferencedAttachmentResolver::resolveSafeUploadFile($candidate) : null;
         $realBase = realpath($baseDir);
-        if ($realPath === null || $realBase === false || !is_readable($realPath)) {
+        if ($realPath === null || $realBase === false || !ReferencedAttachmentResolver::hasAllowedFileType($realPath)) {
             return null;
         }
 
@@ -454,7 +454,7 @@ trait SimpleFileListSupportHelpersTrait {
 
                 $filePath = wp_normalize_path($fileInfo->getPathname());
                 if ($filePath !== '' && ReferencedAttachmentResolver::resolveSafeUploadFile($filePath) !== null
-                    && is_readable($filePath) && $this->isSupportedSimpleFileListFile($filePath)) {
+                    && ReferencedAttachmentResolver::hasAllowedFileType($filePath) && $this->isSupportedSimpleFileListFile($filePath)) {
                     $files[] = $filePath;
                 }
             }

@@ -87,6 +87,11 @@ final class ChatMeilisearchService {
      * @return array<string,mixed>|null
      */
     private function request(string $method, string $path, $payload, bool $admin, bool $allowNotFound = false): ?array {
+        $url = $this->getUrl();
+        // The master key only goes to a pinned URL or a host on the internal network.
+        if ($admin && !self::isPinnedUrl() && !self::isInternalHost((string) wp_parse_url($url, PHP_URL_HOST))) {
+            throw new \UnexpectedValueException('Set GEWEB_MEILISEARCH_URL to use a public Meilisearch host for indexing.');
+        }
         $key = $admin ? $this->getAdminKey() : $this->getSearchKey();
         $arguments = [
             'method' => $method,
@@ -98,7 +103,7 @@ final class ChatMeilisearchService {
         if ($payload !== null) {
             $arguments['body'] = wp_json_encode($payload);
         }
-        $response = wp_remote_request($this->getUrl() . $path, $arguments);
+        $response = wp_remote_request($url . $path, $arguments);
         if (is_wp_error($response)) {
             throw new \RuntimeException($response->get_error_message());
         }
@@ -126,6 +131,25 @@ final class ChatMeilisearchService {
             throw new \RuntimeException('Meilisearch URL is not configured.');
         }
         return self::validateUrl($url);
+    }
+
+    private static function isPinnedUrl(): bool {
+        return (defined('GEWEB_MEILISEARCH_URL') ? (string) constant('GEWEB_MEILISEARCH_URL') : (string) getenv('GEWEB_MEILISEARCH_URL')) !== '';
+    }
+
+    /** A loopback or private address, or a single-label name such as a Docker service. */
+    public static function isInternalHost(string $host): bool {
+        $host = trim($host, '[]');
+        if ($host === '') {
+            return false;
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP) === false && !str_contains($host, '.')) {
+            return true;
+        }
+        // gethostbyname() returns the name itself when it cannot resolve it.
+        $address = filter_var($host, FILTER_VALIDATE_IP) !== false ? $host : gethostbyname($host);
+        return filter_var($address, FILTER_VALIDATE_IP) !== false
+            && filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
     }
 
     /** Only a plain http(s) base URL: no credentials, query or fragment. */

@@ -2054,7 +2054,13 @@ return;
 								// PDFs and images need the browser viewer; anything else (SVG, HTML) runs sandboxed,
 								// so it cannot script the wp-admin origin.
 								const $frame = $modal.find('.geweb-ai-markdown-cache-modal-browser-frame');
-								if (/\.(pdf|png|jpe?g|gif|webp|tiff?)(?:[?#]|$)/i.test(originalUrl)) {
+								let previewPath = '';
+								try {
+										previewPath = new URL(originalUrl).pathname;
+								} catch (error) {
+										previewPath = '';
+								}
+								if (/\.(pdf|png|jpe?g|gif|webp|tiff?)$/i.test(previewPath)) {
 										$frame.removeAttr('sandbox');
 								} else {
 										$frame.attr('sandbox', '');

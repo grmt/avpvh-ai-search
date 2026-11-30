@@ -46,7 +46,7 @@ class ImageOcrService {
     }
 
     public function buildAttachmentMarkdown(int $attachmentId): ?string {
-        if (!$this->isOcrEligibleAttachment($attachmentId)) {
+        if (!$this->isOcrEligibleAttachment($attachmentId) || !self::hasPublicParent($attachmentId)) {
             return null;
         }
 
@@ -111,12 +111,14 @@ class ImageOcrService {
 
     /** Unattached images, or images attached to a published post without a password. */
     private static function hasPublicParent(int $attachmentId): bool {
-        $parentId = (int) wp_get_post_parent_id($attachmentId);
-        if ($parentId <= 0) {
-            return true;
+        $attachment = get_post($attachmentId);
+        if ($attachment instanceof \WP_Post && !in_array($attachment->post_status, ['inherit', 'publish'], true)) {
+            return false;
         }
-        $parent = get_post($parentId);
-        return $parent instanceof \WP_Post && $parent->post_status === 'publish' && $parent->post_password === '';
+        $parentId = (int) wp_get_post_parent_id($attachmentId);
+        $parent = $parentId > 0 ? get_post($parentId) : null;
+        return $parentId <= 0
+            || ($parent instanceof \WP_Post && $parent->post_status === 'publish' && $parent->post_password === '');
     }
 
     private function getEffectiveAttachmentImageProcessingMode(int $attachmentId): string {

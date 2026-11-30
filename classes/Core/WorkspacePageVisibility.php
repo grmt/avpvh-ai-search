@@ -10,6 +10,8 @@ defined('ABSPATH') || exit;
  */
 class WorkspacePageVisibility {
     private WorkspaceMembershipService $memberships;
+    /** @var array<int,int>|null */
+    private ?array $hiddenPageIds = null;
 
     public function __construct(?WorkspaceMembershipService $memberships = null) {
         $this->memberships = $memberships ?? new WorkspaceMembershipService();
@@ -19,20 +21,78 @@ class WorkspacePageVisibility {
         add_action('pre_get_posts', [$this, 'filterQuery']);
         add_action('template_redirect', [$this, 'hideSingularPage'], 0);
         add_filter('rest_prepare_page', [$this, 'filterRestPage'], 10, 2);
+        add_filter('rest_prepare_attachment', [$this, 'filterRestPage'], 10, 2);
+        add_filter('oembed_request_post_id', [$this, 'filterEmbedPostId']);
+        add_action('pre_get_comments', [$this, 'filterCommentQuery']);
     }
 
+    /** The post, or the page an attachment belongs to, is visible to the current user. */
     public function currentUserCanView(int $postId): bool {
-        $workspaceId = $this->memberships->getPageWorkspaceId($postId);
-        return $workspaceId === ''
-            || current_user_can('manage_options')
-            || $this->memberships->userBelongsToWorkspace(get_current_user_id(), $workspaceId);
+        $parentId = (int) wp_get_post_parent_id($postId);
+        return !in_array($postId, $this->getHiddenPageIds(), true)
+            && ($parentId <= 0 || !in_array($parentId, $this->getHiddenPageIds(), true));
+    }
+
+    /** oEmbed of a hidden page finds nothing. */
+    public function filterEmbedPostId(int $postId): int {
+        return $postId > 0 && !$this->currentUserCanView($postId) ? 0 : $postId;
+    }
+
+    /** Comments on hidden pages are left out of every comment query (REST, feeds, widgets). */
+    public function filterCommentQuery(\WP_Comment_Query $query): void {
+        $hidden = $this->getHiddenPageIds();
+        if ($hidden === []) {
+            return;
+        }
+        $excluded = array_filter(array_map('intval', (array) ($query->query_vars['post__not_in'] ?? [])));
+        $query->query_vars['post__not_in'] = array_values(array_unique(array_merge($excluded, $hidden)));
+    }
+
+    /**
+     * Pages of workspaces the current user does not belong to; none for administrators.
+     *
+     * @return array<int,int>
+     */
+    public function getHiddenPageIds(): array {
+        if ($this->hiddenPageIds !== null) {
+            return $this->hiddenPageIds;
+        }
+        $this->hiddenPageIds = [];
+        if (current_user_can('manage_options')) {
+            return $this->hiddenPageIds;
+        }
+
+        global $wpdb;
+        // Read the meta directly: a WP_Query here would run through filterQuery.
+        $rows = $wpdb->get_results($wpdb->prepare(
+            'SELECT post_id, meta_value FROM %i WHERE meta_key = %s AND meta_value <> %s',
+            $wpdb->postmeta,
+            WorkspaceMembershipService::PAGE_WORKSPACE_META_KEY,
+            ''
+        ), ARRAY_A);
+        $ownWorkspaces = $this->memberships->getUserWorkspaceIds(get_current_user_id());
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            if (!in_array((string) ($row['meta_value'] ?? ''), $ownWorkspaces, true)) {
+                $this->hiddenPageIds[] = (int) ($row['post_id'] ?? 0);
+            }
+        }
+        return $this->hiddenPageIds;
     }
 
     /** Leave out pages of workspaces the current user does not belong to. */
     public function filterQuery(\WP_Query $query): void {
+        if (current_user_can('manage_options')) {
+            return;
+        }
+        $hidden = $this->getHiddenPageIds();
+        if ($hidden !== []) {
+            // Attachments and child pages of hidden pages are hidden too.
+            $excludedParents = array_filter(array_map('intval', (array) $query->get('post_parent__not_in')));
+            $query->set('post_parent__not_in', array_values(array_unique(array_merge($excludedParents, $hidden))));
+        }
+
         $postTypes = array_filter((array) $query->get('post_type'));
-        $mayIncludePages = $postTypes === [] || array_intersect($postTypes, ['page', 'any']) !== [];
-        if (!$mayIncludePages || current_user_can('manage_options')) {
+        if ($postTypes !== [] && array_intersect($postTypes, ['page', 'any']) === []) {
             return;
         }
 

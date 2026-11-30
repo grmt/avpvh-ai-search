@@ -152,7 +152,8 @@
 					// An id that matches a global (window.geweb_aisearch, document.forms ...) would
 					// shadow it through named access: drop those to prevent DOM clobbering.
 					if (tagName !== 'a' || !/^[A-Za-z][A-Za-z0-9\-_:.]*$/.test(attribute.value)
-						|| attribute.value in globalThis || attribute.value in globalThis.document) {
+						|| attribute.value in globalThis || attribute.value in globalThis.document
+						|| globalThis.document.getElementById(attribute.value)) {
 						element.removeAttribute('id');
 					}
 					return;

@@ -228,6 +228,11 @@ class ReferencedAttachmentResolver {
             && str_starts_with($filePath, rtrim($privatePath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR);
     }
 
+    /** The file's content type (finfo) matches one of the allowed document and image types. */
+    public static function hasAllowedFileType(string $filePath): bool {
+        return self::isSupportedReferencedFilePath($filePath);
+    }
+
     private static function isSupportedReferencedFilePath(string $filePath): bool {
         $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
         if (!is_readable($filePath) || !isset(self::ALLOWED_MIME_TYPES[$extension]) || !class_exists(\finfo::class)) {

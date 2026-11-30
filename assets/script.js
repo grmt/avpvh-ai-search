@@ -3828,9 +3828,15 @@ return;
 
 		readStoredChatState() {
 			// Chats and their sources live for the browser session only; drop what
-			// older versions kept in localStorage.
+			// older versions kept in localStorage, and what another account left
+			// in this tab's session (a logout or account switch).
 			try {
-				globalThis.localStorage?.removeItem(this.getStoredChatStateKey());
+				const currentKey = this.getStoredChatStateKey();
+				const scopePrefix = `geweb_ai_chat_state:${String(geweb_aisearch.current_scope_key || 'default').trim() || 'default'}:`;
+				Object.keys(globalThis.sessionStorage || {})
+					.filter((key) => key.startsWith('geweb_ai_chat_state:') && !key.startsWith(scopePrefix))
+					.forEach((key) => globalThis.sessionStorage.removeItem(key));
+				globalThis.localStorage?.removeItem(currentKey);
 			} catch (error) {
 				// eslint-disable-next-line no-console
 				console.debug('Removing legacy chat state failed.', error);

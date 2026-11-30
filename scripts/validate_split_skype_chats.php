@@ -54,6 +54,7 @@ geweb_chat_alias_maps([
     'private_participants' => ['ariane'],
     'private_titles' => [],
     'private_direct_participants' => ['simon_k'],
+    'owner' => 'garmt',
 ]);
 
 try {

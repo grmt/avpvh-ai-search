@@ -69,7 +69,7 @@ For Markdown review and failed-file recovery, see [Reviewing and retrying failed
 
 An optional `GEWEB_AISEARCH_ENCRYPTION_KEY` constant in `wp-config.php`, or an environment variable with the same name, supplies the base64-encoded 32-byte encryption key. The constant takes precedence. For an existing installation, copy the current `geweb_aisearch_encryption_key` option value into that configuration, verify the saved credentials still work, then remove the database key option. A different key requires re-entering all saved credentials, including workspace keys. Keep the configured key available for uninstall cleanup.
 
-The search and AI chat are for logged-in members only; visitors get "Log in to use the search." Once workspaces exist, a user needs to be added to a workspace by an administrator (AV-PvH AI Search → Workspaces); nobody becomes a member automatically. Signed-in users other than administrators may start five AI chats per minute and 60 per hour. A daily cleanup removes expired records and storage left from the former guest mode.
+The search and AI chat are for logged-in members only; visitors get "Log in to use the search." Once workspaces exist, a user needs to be added to a workspace by an administrator (AV-PvH AI Search → Workspaces); nobody becomes a member automatically. Signed-in users other than administrators may start five AI chats per minute and 60 per hour, with at most two answers running at once, and make up to 120 search requests per minute. A daily cleanup removes expired records and storage left from the former guest mode.
 
 Chats are personal. In the chat list, a member can share a chat with any group (workspace) they belong to; the chat then appears under "Shared with my groups" for the other members of that group. Opening a shared chat shows it as a new chat of your own: a question you ask continues your copy, never the owner's chat. Unsharing or deleting a chat removes it for the group at once.
 
@@ -77,7 +77,7 @@ Pages that belong to a workspace are for that workspace's members: other users a
 
 In the chat archive, "internal" chats are readable by every logged-in user and "private" chats only by users who may read private posts and pages.
 
-The chat archive reads the Meilisearch URL from a `GEWEB_MEILISEARCH_URL` constant or environment variable, falling back to the `fav_settings` / `meili_search_url` options; it must be a plain `http(s)` URL. Searches need a `meili_search_key` option with a search-only key: the master key is used for indexing only.
+The chat archive reads the Meilisearch URL from a `GEWEB_MEILISEARCH_URL` constant or environment variable, falling back to the `fav_settings` / `meili_search_url` options; it must be a plain `http(s)` URL. Searches need a `meili_search_key` option with a search-only key: the master key is used for indexing only, and only with a URL pinned through `GEWEB_MEILISEARCH_URL` or a host on the internal network (such as a Docker service name).
 
 ## Customization
 

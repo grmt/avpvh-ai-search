@@ -38,6 +38,7 @@ final class ChatArchiveController {
 
     public function ajaxSearch(): void {
         $this->authorize();
+        GuestRateLimiter::enforceRequestsForUser(get_current_user_id());
         $query = sanitize_text_field((string) wp_unslash($_POST['query'] ?? ''));
         if ($query === '') {
             wp_send_json_success([]);

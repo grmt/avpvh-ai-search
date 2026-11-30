@@ -71,7 +71,7 @@ class SourceReferenceAjaxController {
                 'text' => isset($rawItem['text']) ? sanitize_textarea_field(mb_substr((string) $rawItem['text'], 0, self::MAX_TEXT_CHARS)) : '',
             ];
             // Identical items are reconstructed once.
-            $items[md5((string) wp_json_encode($item))] = $item;
+            $items[hash('sha256', (string) wp_json_encode($item))] = $item;
         }
 
         wp_send_json_success([

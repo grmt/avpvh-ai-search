@@ -59,15 +59,7 @@ trait WPAjaxTrait {
         $conversationId = isset($_POST['conversation_id']) ? FrontendAiContext::sanitizeConversationId(wp_unslash($_POST['conversation_id'])) : '';
         $requestedModel = isset($_POST['model']) ? sanitize_text_field(wp_unslash($_POST['model'])) : '';
         $temporaryPrompt = isset($_POST['temporary_prompt']) ? PromptSupport::normalizePromptInput($_POST['temporary_prompt']) : '';
-
-        // Guests may not replace the system instruction; everyone else within a fixed size.
-        if ($temporaryPrompt !== '' && (!is_user_logged_in() || mb_strlen($temporaryPrompt) > self::MAX_TEMPORARY_PROMPT_CHARS)) {
-            wp_send_json_error(['message' => __('A temporary prompt is not allowed here or is too long.', 'avpvh-ai-search')], 400);
-        }
-
-        if ($temporaryPrompt !== '' && PromptSupport::containsDisallowedUrl($temporaryPrompt)) {
-            wp_send_json_error(['message' => 'Temporary prompt cannot contain URLs. Remove links and try again.'], 400);
-        }
+        $this->assertValidTemporaryPrompt($temporaryPrompt);
 
         if (empty($rawMessages)) {
             wp_send_json_error(['message' => 'No messages provided']);
@@ -139,6 +131,19 @@ trait WPAjaxTrait {
             wp_send_json_error(['message' => current_user_can('manage_options')
                 ? $e->getMessage()
                 : __('Could not start the AI search. Please try again.', 'avpvh-ai-search')]);
+        }
+    }
+
+    private function assertValidTemporaryPrompt(string $temporaryPrompt): void {
+        if ($temporaryPrompt === '') {
+            return;
+        }
+        // Only signed-in users may replace the system instruction, within a fixed size.
+        if (!is_user_logged_in() || mb_strlen($temporaryPrompt) > self::MAX_TEMPORARY_PROMPT_CHARS) {
+            wp_send_json_error(['message' => __('A temporary prompt is not allowed here or is too long.', 'avpvh-ai-search')], 400);
+        }
+        if (PromptSupport::containsDisallowedUrl($temporaryPrompt)) {
+            wp_send_json_error(['message' => 'Temporary prompt cannot contain URLs. Remove links and try again.'], 400);
         }
     }
 

@@ -109,7 +109,7 @@ final class GroupWorkspacesTest extends TestCase {
     public function testSharedChatIsReadableByGroupMembersOnly(): void {
         $owner = $this->saveChat(1, 'chat-1', 'Budget 2027?');
         $sharing = new ConversationSharing();
-        self::assertSame(['board'], $sharing->setShared($owner, 'chat-1', 'board', true));
+        self::assertSame(['board'], $sharing->setShared('chat-1', 'board', true));
 
         $GLOBALS['security_user'] = 2;
         $summaries = $sharing->getSharedSummaries();
@@ -130,26 +130,26 @@ final class GroupWorkspacesTest extends TestCase {
     public function testOwnersCanOnlyShareTheirOwnChatsWithTheirOwnGroups(): void {
         $owner = $this->saveChat(1, 'chat-1', 'Budget 2027?');
         $sharing = new ConversationSharing();
-        self::assertNull($sharing->setShared($owner, 'chat-1', 'press', true));
-        self::assertNull($sharing->setShared($owner, 'missing', 'board', true));
+        self::assertNull($sharing->setShared('chat-1', 'press', true));
+        self::assertNull($sharing->setShared('missing', 'board', true));
 
         $GLOBALS['security_user'] = 2;
-        self::assertNull($sharing->setShared(new ConversationManager(), 'chat-1', 'board', true));
+        self::assertNull($sharing->setShared('chat-1', 'board', true));
     }
 
     public function testUnsharingAndDeletingRemoveAccess(): void {
         $owner = $this->saveChat(1, 'chat-1', 'Budget 2027?');
         $sharing = new ConversationSharing();
-        $sharing->setShared($owner, 'chat-1', 'board', true);
+        $sharing->setShared('chat-1', 'board', true);
         $owner->saveFrontendConversation('chat-1', [['role' => 'user', 'content' => 'Budget 2027, revised?']]);
-        self::assertSame(['board'], ConversationSharing::sharedWorkspaceIds($owner->getOwnConversation('chat-1')));
+        self::assertSame(['board'], ConversationSharing::sharedWorkspaceIds(ConversationSharing::findConversationOfUser(1, 'chat-1')));
 
-        self::assertSame([], $sharing->setShared($owner, 'chat-1', 'board', false));
+        self::assertSame([], $sharing->setShared('chat-1', 'board', false));
         $GLOBALS['security_user'] = 2;
         self::assertSame([], $sharing->getSharedSummaries());
 
         $GLOBALS['security_user'] = 1;
-        $sharing->setShared($owner, 'chat-1', 'board', true);
+        $sharing->setShared('chat-1', 'board', true);
         self::assertTrue($owner->deleteConversation('chat-1'));
         $GLOBALS['security_user'] = 2;
         self::assertSame([], $sharing->getSharedSummaries());
@@ -303,7 +303,7 @@ final class GroupWorkspacesTest extends TestCase {
     }
 
     public function testMissingChatsAndUsersAreHandled(): void {
-        self::assertFalse((new ConversationManager())->setSharedWorkspaceIds('missing', ['board']));
+        self::assertNull(ConversationSharing::findConversationOfUser(0, 'chat-1'));
         $displayName = new ReflectionMethod(ConversationSharing::class, 'displayName');
         self::assertSame('', $displayName->invoke(null, 0));
         self::assertSame('User 7', $displayName->invoke(null, 7));
@@ -336,15 +336,15 @@ final class GroupWorkspacesTest extends TestCase {
     public function testFormerMembersNoLongerShareButCanUnshare(): void {
         $owner = $this->saveChat(1, 'chat-1', 'Budget 2027?');
         $sharing = new ConversationSharing();
-        $sharing->setShared($owner, 'chat-1', 'board', true);
+        $sharing->setShared('chat-1', 'board', true);
 
         $GLOBALS['security_user_meta'][1]['geweb_ai_workspace_memberships'] = [['workspace_id' => 'press', 'role' => 'member']];
         $GLOBALS['security_user'] = 2;
         self::assertSame([], $sharing->getSharedSummaries());
 
         $GLOBALS['security_user'] = 1;
-        self::assertNull($sharing->setShared($owner, 'chat-1', 'board', true));
-        self::assertSame([], $sharing->setShared($owner, 'chat-1', 'board', false));
+        self::assertNull($sharing->setShared('chat-1', 'board', true));
+        self::assertSame([], $sharing->setShared('chat-1', 'board', false));
     }
 
     public function testOneMemberCannotCrowdOutTheGroup(): void {
@@ -363,15 +363,15 @@ final class GroupWorkspacesTest extends TestCase {
     public function testChatsThatFallOffTheListAreUnshared(): void {
         $owner = $this->saveChat(1, 'old-chat', 'Oldest question');
         $sharing = new ConversationSharing();
-        $sharing->setShared($owner, 'old-chat', 'board', true);
+        $sharing->setShared('old-chat', 'board', true);
         $store = new ReflectionMethod($owner, 'storeTrimmedConversations');
         $conversations = [];
         for ($n = 0; $n < 50; $n++) {
             $conversations['new-' . $n] = ['id' => 'new-' . $n, 'last_used_at' => 1000 - $n];
         }
-        $conversations['old-chat'] = $owner->getOwnConversation('old-chat');
+        $conversations['old-chat'] = ConversationSharing::findConversationOfUser(1, 'old-chat');
         $store->invoke($owner, $conversations);
-        self::assertNull($owner->getOwnConversation('old-chat'));
+        self::assertNull(ConversationSharing::findConversationOfUser(1, 'old-chat'));
         self::assertSame([], get_option(UserScope::getOptionNameForScope('geweb_aisearch_shared_conversations', 'workspace_board')));
     }
 }

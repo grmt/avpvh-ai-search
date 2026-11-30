@@ -192,7 +192,7 @@ class ConversationAjaxController {
         $workspaceId = isset($_POST['workspace_id']) ? sanitize_key(wp_unslash($_POST['workspace_id'])) : '';
         $shared = !empty($_POST['shared']) && $_POST['shared'] !== '0';
 
-        $sharedWith = (new ConversationSharing())->setShared($this->conversationManager, $conversationId, $workspaceId, $shared);
+        $sharedWith = (new ConversationSharing())->setShared($conversationId, $workspaceId, $shared);
         if ($sharedWith === null) {
             wp_send_json_error(['message' => __('This chat cannot be shared with that group.', 'avpvh-ai-search')], 403);
         }

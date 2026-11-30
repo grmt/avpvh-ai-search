@@ -4,16 +4,13 @@ namespace Geweb\AISearch;
 defined('ABSPATH') || exit;
 
 class ConversationManager {
-    private const MAX_STRUCTURE_DEPTH = 6;
-    private const MAX_STRUCTURE_ITEMS = 100;
-    private const MAX_STRUCTURE_STRING_CHARS = 20000;
     private const MAX_MESSAGE_EXTRA_BYTES = 262144;
     private const MAX_CONVERSATION_BYTES = 2097152;
     private const MAX_MESSAGE_CHARS = 200000;
     private const MAX_SUMMARY_CHARS = 300;
     private const MAX_CONTEXT_SUMMARY_CHARS = 20000;
 
-    private const OPTION_CONVERSATIONS = 'geweb_aisearch_conversations';
+    public const OPTION_CONVERSATIONS = 'geweb_aisearch_conversations';
     private const DEFAULT_CONVERSATION_LIMIT = 50;
     private const LABEL_UNTITLED_CONVERSATION = 'Untitled conversation';
 
@@ -98,41 +95,6 @@ class ConversationManager {
         foreach (array_diff_key($conversations, $kept) as $conversationId => $dropped) {
             $sharing->forget(get_current_user_id(), (string) $conversationId, ConversationSharing::sharedWorkspaceIds((array) $dropped));
         }
-    }
-
-    /**
-     * One of the current user's own chats.
-     *
-     * @return array<string,mixed>|null
-     */
-    public function getOwnConversation(string $conversationId): ?array {
-        return $this->getConversationById($conversationId);
-    }
-
-    /**
-     * @param array<int,string> $workspaceIds
-     */
-    public function setSharedWorkspaceIds(string $conversationId, array $workspaceIds): bool {
-        $conversations = $this->getConversationOption();
-        if (!isset($conversations[$conversationId]) || !is_array($conversations[$conversationId])) {
-            return false;
-        }
-
-        $conversations[$conversationId]['shared_workspace_ids'] = array_values(array_unique($workspaceIds));
-        UserScope::updateUserScopedOption(self::OPTION_CONVERSATIONS, $conversations, false);
-        return true;
-    }
-
-    /**
-     * Another user's chat, read for sharing. Callers check that it is shared.
-     *
-     * @return array<string,mixed>|null
-     */
-    public static function findConversationOfUser(int $userId, string $conversationId): ?array {
-        $conversations = get_option(UserScope::getOptionNameForScope(self::OPTION_CONVERSATIONS, 'user_' . $userId), []);
-        return is_array($conversations) && isset($conversations[$conversationId]) && is_array($conversations[$conversationId])
-            ? $conversations[$conversationId]
-            : null;
     }
 
     /**
@@ -444,10 +406,10 @@ class ConversationManager {
         }
 
         $sources = isset($message['sources']) && is_array($message['sources'])
-            ? array_values(array_filter(self::sanitizeStoredStructure($message['sources']), 'is_array'))
+            ? array_values(array_filter(StoredStructureSanitizer::sanitize($message['sources']), 'is_array'))
             : [];
         $meta = isset($message['meta']) && is_array($message['meta'])
-            ? self::sanitizeStoredStructure($message['meta'])
+            ? StoredStructureSanitizer::sanitize($message['meta'])
             : [];
         // Client-supplied extras never outweigh the message itself.
         if (strlen((string) wp_json_encode($meta)) > self::MAX_MESSAGE_EXTRA_BYTES) {
@@ -465,33 +427,6 @@ class ConversationManager {
             'meta' => $isModelMessage ? $meta : [],
             'created_at' => $this->normalizeMessageCreatedAt($message),
         ];
-    }
-
-    /**
-     * Sanitize a client-supplied array (sources, meta) for storage: bounded depth
-     * and size, plain keys, scalar leaves with text sanitized.
-     *
-     * @param array<mixed> $value
-     * @return array<mixed>
-     */
-    public static function sanitizeStoredStructure(array $value, int $depth = 0): array {
-        $clean = [];
-        foreach (array_slice($value, 0, self::MAX_STRUCTURE_ITEMS, true) as $key => $item) {
-            $key = is_int($key) ? $key : substr((string) preg_replace('/[^A-Za-z0-9_-]/', '', (string) $key), 0, 64);
-            if ($key === '') {
-                continue;
-            }
-            if (is_array($item)) {
-                if ($depth < self::MAX_STRUCTURE_DEPTH) {
-                    $clean[$key] = self::sanitizeStoredStructure($item, $depth + 1);
-                }
-            } elseif (is_string($item)) {
-                $clean[$key] = sanitize_textarea_field(mb_substr($item, 0, self::MAX_STRUCTURE_STRING_CHARS));
-            } elseif (is_int($item) || is_float($item) || is_bool($item) || $item === null) {
-                $clean[$key] = $item;
-            }
-        }
-        return $clean;
     }
 
     private function sanitizeStoredModelContent(string $content): string {

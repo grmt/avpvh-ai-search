@@ -149,7 +149,7 @@ final class AuditHardeningTest extends TestCase {
     /** M6: stored sources and meta are bounded and plain. */
     public function testStoredStructuresAreSanitizedAndBounded(): void {
         $deep = ['a' => ['b' => ['c' => ['d' => ['e' => ['f' => ['g' => ['h' => 'too deep']]]]]]]];
-        $clean = ConversationManager::sanitizeStoredStructure([
+        $clean = Geweb\AISearch\StoredStructureSanitizer::sanitize([
             'title' => '<script>x</script>Report',
             'bad key!' => 'kept',
             '!!!' => 'dropped',

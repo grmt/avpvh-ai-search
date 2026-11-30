@@ -42,10 +42,10 @@ class ConversationSharing {
      *
      * @return array<int,string>|null The groups the chat is now shared with; null when not allowed.
      */
-    public function setShared(ConversationManager $conversations, string $conversationId, string $workspaceId, bool $shared): ?array {
+    public function setShared(string $conversationId, string $workspaceId, bool $shared): ?array {
         $userId = get_current_user_id();
         $workspaceId = WorkspaceRegistry::normalizeWorkspaceId($workspaceId);
-        $conversation = $conversations->getOwnConversation($conversationId);
+        $conversation = self::findConversationOfUser($userId, $conversationId);
         // Sharing needs membership; stopping a share is always allowed, also
         // after the owner left the group.
         $isListed = $conversation !== null && in_array($workspaceId, self::sharedWorkspaceIds($conversation), true);
@@ -59,7 +59,7 @@ class ConversationSharing {
         if ($shared) {
             $workspaceIds[] = $workspaceId;
         }
-        $conversations->setSharedWorkspaceIds($conversationId, $workspaceIds);
+        self::storeSharedWorkspaceIds($userId, $conversationId, $workspaceIds);
         $this->updateIndex($workspaceId, $userId, $conversationId, $shared);
 
         return $workspaceIds;
@@ -148,11 +148,37 @@ class ConversationSharing {
     private function resolveShared(int $ownerId, string $conversationId, string $workspaceId): ?array {
         // An owner who left the group no longer shares with it.
         $conversation = $ownerId > 0 && $this->memberships->userBelongsToWorkspace($ownerId, $workspaceId)
-            ? ConversationManager::findConversationOfUser($ownerId, $conversationId)
+            ? self::findConversationOfUser($ownerId, $conversationId)
             : null;
         return $conversation !== null && in_array($workspaceId, self::sharedWorkspaceIds($conversation), true)
             ? $conversation
             : null;
+    }
+
+    /**
+     * A user's chat as stored, or null.
+     *
+     * @return array<string,mixed>|null
+     */
+    public static function findConversationOfUser(int $userId, string $conversationId): ?array {
+        $conversations = $userId > 0 ? get_option(self::conversationsOptionName($userId), []) : [];
+        return is_array($conversations) && isset($conversations[$conversationId]) && is_array($conversations[$conversationId])
+            ? $conversations[$conversationId]
+            : null;
+    }
+
+    /** @param array<int,string> $workspaceIds */
+    private static function storeSharedWorkspaceIds(int $userId, string $conversationId, array $workspaceIds): void {
+        $optionName = self::conversationsOptionName($userId);
+        $conversations = get_option($optionName, []);
+        if (is_array($conversations) && isset($conversations[$conversationId]) && is_array($conversations[$conversationId])) {
+            $conversations[$conversationId]['shared_workspace_ids'] = array_values(array_unique($workspaceIds));
+            update_option($optionName, $conversations, false);
+        }
+    }
+
+    private static function conversationsOptionName(int $userId): string {
+        return UserScope::getOptionNameForScope(ConversationManager::OPTION_CONVERSATIONS, 'user_' . $userId);
     }
 
     private function updateIndex(string $workspaceId, int $ownerId, string $conversationId, bool $shared): void {

@@ -97,7 +97,7 @@ final class ChatArchiveController {
             true
         );
         wp_localize_script('geweb-ai-search-chat-archive', 'gewebChatArchive', [
-            'ajaxUrl' => admin_url('admin-ajax.php'),
+            'ajaxUrl' => admin_url('admin-ajax.php', 'relative'),
             'nonce' => wp_create_nonce(self::NONCE_ACTION),
             'canViewPrivate' => $this->canViewPrivate(),
         ]);

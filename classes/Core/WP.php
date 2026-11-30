@@ -403,7 +403,7 @@ class WP {
         );
 
         wp_localize_script('geweb-ai-search-admin', 'gewebAisearchAdmin', [
-            'ajaxUrl' => admin_url('admin-ajax.php'),
+            'ajaxUrl' => admin_url('admin-ajax.php', 'relative'),
             'generateLibraryNonce' => wp_create_nonce('geweb_ai_search_generate_library'),
             'adminActionNonce' => wp_create_nonce('geweb_ai_search_admin_actions'),
             'groupDataRevision' => GroupDataRevision::ensureCurrentRevision(),

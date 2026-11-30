@@ -58,7 +58,7 @@ class FrontendAiWorkspaceController {
         );
 
         wp_localize_script('geweb-ai-search-shared', 'geweb_aisearch', array_merge($this->buildFrontendLauncherConfig($searchWithAiLabel), [
-            'ajax_url' => admin_url('admin-ajax.php'),
+            'ajax_url' => admin_url('admin-ajax.php', 'relative'),
             'site_url' => home_url('/'),
             'search_nonce' => wp_create_nonce('geweb_ai_search_nonce'),
         ]));
@@ -163,7 +163,7 @@ class FrontendAiWorkspaceController {
         );
 
         wp_localize_script('geweb-ai-search', 'geweb_aisearch', array_merge($this->buildFrontendLauncherConfig($searchWithAiLabel), [
-            'ajax_url' => admin_url('admin-ajax.php'),
+            'ajax_url' => admin_url('admin-ajax.php', 'relative'),
             'site_url' => home_url('/'),
             'models' => array_values($models),
             'selected_model' => $selectedModel,

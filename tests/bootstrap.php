@@ -83,7 +83,7 @@ if (!function_exists('home_url')) {
     }
 }
 if (!function_exists('admin_url')) {
-    function admin_url(string $path = ''): string {
+    function admin_url(string $path = '', string $scheme = 'admin'): string {
         return 'https://example.test/wp-admin/' . ltrim($path, '/');
     }
 }

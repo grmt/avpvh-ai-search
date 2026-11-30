@@ -23,6 +23,7 @@ class ConversationFrontendExporter {
             'compacted' => $contextSummary !== '',
             'context_summary' => $contextSummary === self::COMPACTED_SENTINEL ? '' : $contextSummary,
             'firstUserMessage' => $this->extractFirstUserMessageText($messages),
+            'sharedWorkspaceIds' => ConversationSharing::sharedWorkspaceIds($conversation),
         ];
     }
 

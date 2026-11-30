@@ -70,7 +70,8 @@ final class ChatArchiveController {
     }
 
     private function canViewPrivate(): bool {
-        return current_user_can('manage_options');
+        // Private chats are for people cleared for private posts and pages.
+        return current_user_can('read_private_posts') && current_user_can('read_private_pages');
     }
 
     private function enqueueAssets(): void {

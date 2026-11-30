@@ -279,19 +279,19 @@ final class AuditEndpointsTest extends TestCase {
         (new ReflectionMethod(XlsxMarkdownExtractor::class, 'listArchiveEntries'))->invoke(new XlsxMarkdownExtractor(), $path);
     }
 
-    public function testGuestAjaxWrapperChecksAccessNonceAndLimits(): void {
+    public function testVisitorsAlwaysGetLoginRequired(): void {
         $handled = 0;
         GuestAccess::registerFrontendAjax('geweb_search', static function () use (&$handled): void { $handled++; });
-        GuestAccess::registerFrontendAjax('geweb_get_nonce', static function () use (&$handled): void { $handled++; });
         self::assertArrayHasKey('wp_ajax_geweb_search', $GLOBALS['security_actions']);
         $guestSearch = $GLOBALS['security_actions']['wp_ajax_nopriv_geweb_search'];
-        $guestNonce = $GLOBALS['security_actions']['wp_ajax_nopriv_geweb_get_nonce'];
 
         self::assertSame(401, self::expectJsonError($guestSearch));
         update_option('geweb_aisearch_allow_guests', '1');
-        $guestSearch();
-        $guestNonce();
-        self::assertSame(2, $handled);
+        self::assertSame(401, self::expectJsonError($guestSearch));
+        self::assertFalse(GuestAccess::allowed());
+        self::assertSame(0, $handled);
+        ($GLOBALS['security_actions']['wp_ajax_geweb_search'])();
+        self::assertSame(1, $handled);
     }
 
     public function testWorkspaceMetaHooksAndGuestStorageCleanup(): void {

@@ -59,6 +59,7 @@ class WP {
         StoreSiteBinding::registerHooks();
         GuestRateLimiter::registerHooks();
         WorkspaceMembershipService::registerHooks();
+        (new WorkspacePageVisibility())->registerHooks();
         AdminSetupChecklist::registerHooks();
 
         add_action('admin_menu', [$this, 'adminMenu']);
@@ -76,6 +77,9 @@ class WP {
         GuestAccess::registerFrontendAjax('geweb_reconstruct_source_contexts', [$sourceReferenceAjaxController, 'ajaxReconstructSourceContexts']);
         GuestAccess::registerFrontendAjax('geweb_frontend_rename_conversation', [$conversationAjaxController, 'ajaxFrontendRenameConversation']);
         GuestAccess::registerFrontendAjax('geweb_frontend_delete_conversation', [$conversationAjaxController, 'ajaxFrontendDeleteConversation']);
+        GuestAccess::registerFrontendAjax('geweb_share_frontend_conversation', [$conversationAjaxController, 'ajaxShareFrontendConversation']);
+        GuestAccess::registerFrontendAjax('geweb_get_shared_conversations', [$conversationAjaxController, 'ajaxGetSharedConversations']);
+        GuestAccess::registerFrontendAjax('geweb_get_shared_conversation', [$conversationAjaxController, 'ajaxGetSharedConversation']);
         add_action('wp_ajax_geweb_clear_prompt_history', [$promptHistoryAjaxController, 'ajaxClearPromptHistory']);
         add_action('wp_ajax_geweb_delete_prompt_history_item', [$promptHistoryAjaxController, 'ajaxDeletePromptHistoryItem']);
         add_action('wp_ajax_geweb_render_prompt_diff', [$promptHistoryAjaxController, 'ajaxRenderPromptDiff']);

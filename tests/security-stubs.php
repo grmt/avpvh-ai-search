@@ -26,7 +26,7 @@ function is_ssl(): bool { return true; }
 function apply_filters(string $hook, $value, ...$args) { return $value; }
 function wp_strip_all_tags(string $value): string { return strip_tags($value); }
 function get_bloginfo(string $show): string { return 'UTF-8'; }
-function get_users(array $args): array { return []; }
+function get_users(array $args): array { return $GLOBALS['security_users'] ?? []; }
 function add_filter(string $hook, $callback, int $priority = 10, int $acceptedArgs = 1): void {}
 function remove_filter(string $hook, $callback, int $priority = 10): void {}
 function wp_json_encode($value) { return json_encode($value); }

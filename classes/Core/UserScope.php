@@ -213,18 +213,9 @@ class UserScope {
             return $requestedWorkspaceId;
         }
 
-        $primaryWorkspaceId = $membershipService->getPrimaryWorkspaceId(get_current_user_id());
-        if ($primaryWorkspaceId !== '') {
-            return $primaryWorkspaceId;
-        }
-
-        $definitions = (new WorkspaceRegistry())->getWorkspaceDefinitions();
-        if (count($definitions) === 1) {
-            $definition = reset($definitions);
-            return is_array($definition) ? (string) ($definition['workspace_id'] ?? '') : '';
-        }
-
-        return '';
+        // Membership comes only from an administrator adding someone: no
+        // fallback to the only workspace for users who were never added.
+        return $membershipService->getPrimaryWorkspaceId(get_current_user_id());
     }
 
     public static function hasCurrentWorkspace(): bool {

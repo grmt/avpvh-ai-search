@@ -3,7 +3,8 @@ namespace Geweb\AISearch;
 
 defined('ABSPATH') || exit;
 
-/** Database-backed counters stay atomic across PHP workers and cookie rotation. */
+/** Database-backed counters stay atomic across PHP workers. Visitors cannot use
+ * the front end; the daily cleanup still removes storage from the guest era. */
 class GuestRateLimiter {
     private const CLEANUP_HOOK = 'geweb_aisearch_guest_cleanup';
 
@@ -11,24 +12,6 @@ class GuestRateLimiter {
         add_action(self::CLEANUP_HOOK, [self::class, 'cleanup']);
         if (!wp_next_scheduled(self::CLEANUP_HOOK)) {
             wp_schedule_event(time() + HOUR_IN_SECONDS, 'daily', self::CLEANUP_HOOK);
-        }
-    }
-
-    public static function enforce(string $action): void {
-        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
-        // Never trust client-supplied forwarding headers or scope cookies.
-        $identity = hash_hmac('sha256', $ip, wp_salt('auth'));
-        // Per-IP buckets first: one address cannot drain the site-wide budgets.
-        $allowed = self::consume('requests_' . $identity, 120, MINUTE_IN_SECONDS)
-            && self::consume('requests_day_' . $identity, 1000, DAY_IN_SECONDS)
-            && self::consume('site_requests', 10000, DAY_IN_SECONDS);
-        if ($allowed && $action === 'geweb_ai_chat') {
-            $allowed = self::consume('chat_burst_' . $identity, 5, MINUTE_IN_SECONDS)
-                && self::consume('chat_' . $identity, 20, DAY_IN_SECONDS)
-                && self::consume('site_chat', 100, DAY_IN_SECONDS);
-        }
-        if (!$allowed) {
-            self::reject();
         }
     }
 

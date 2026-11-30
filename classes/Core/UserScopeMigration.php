@@ -205,6 +205,11 @@ class UserScopeMigration {
                 update_user_meta($normalizedUserId, WorkspaceMembershipService::USER_WORKSPACES_META_KEY, $memberships);
                 continue;
             }
+            // Only administrators join the first workspace automatically;
+            // everyone else is added by an administrator.
+            if (!user_can($normalizedUserId, 'manage_options')) {
+                continue;
+            }
 
             update_user_meta(
                 $normalizedUserId,

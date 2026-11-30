@@ -74,11 +74,48 @@ class ConversationManager {
             return false;
         }
 
+        $sharedWith = ConversationSharing::sharedWorkspaceIds($conversations[$conversationId]);
         unset($conversations[$conversationId]);
         UserScope::updateUserScopedOption(self::OPTION_CONVERSATIONS, $conversations, false);
+        (new ConversationSharing())->forget(get_current_user_id(), $conversationId, $sharedWith);
         AdminViewRevision::touchChats();
 
         return true;
+    }
+
+    /**
+     * One of the current user's own chats.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function getOwnConversation(string $conversationId): ?array {
+        return $this->getConversationById($conversationId);
+    }
+
+    /**
+     * @param array<int,string> $workspaceIds
+     */
+    public function setSharedWorkspaceIds(string $conversationId, array $workspaceIds): bool {
+        $conversations = $this->getConversationOption();
+        if (!isset($conversations[$conversationId]) || !is_array($conversations[$conversationId])) {
+            return false;
+        }
+
+        $conversations[$conversationId]['shared_workspace_ids'] = array_values(array_unique($workspaceIds));
+        UserScope::updateUserScopedOption(self::OPTION_CONVERSATIONS, $conversations, false);
+        return true;
+    }
+
+    /**
+     * Another user's chat, read for sharing. Callers check that it is shared.
+     *
+     * @return array<string,mixed>|null
+     */
+    public static function findConversationOfUser(int $userId, string $conversationId): ?array {
+        $conversations = get_option(UserScope::getOptionNameForScope(self::OPTION_CONVERSATIONS, 'user_' . $userId), []);
+        return is_array($conversations) && isset($conversations[$conversationId]) && is_array($conversations[$conversationId])
+            ? $conversations[$conversationId]
+            : null;
     }
 
     /**
@@ -127,6 +164,7 @@ class ConversationManager {
             'estimated_cost_usd' => (float) ($existing['estimated_cost_usd'] ?? 0),
             'messages' => $normalizedMessages,
             'context_summary' => $normalizedContextSummary,
+            'shared_workspace_ids' => ConversationSharing::sharedWorkspaceIds($existing),
         ];
 
         $conversations[$conversationId] = $conversation;

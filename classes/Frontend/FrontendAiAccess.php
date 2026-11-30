@@ -11,7 +11,14 @@ class FrontendAiAccess {
     }
 
     public static function currentUserCanUseGeminiFrontend(): bool {
-        return current_user_can('manage_options') || self::isSharedGeminiConfigEnabled();
+        if (current_user_can('manage_options')) {
+            return true;
+        }
+        // Once workspaces exist, the AI search is for their members only.
+        $workspacesDefined = !empty((new WorkspaceRegistry())->getWorkspaceDefinitions());
+        return is_user_logged_in()
+            && (!$workspacesDefined || UserScope::hasCurrentWorkspace())
+            && self::isSharedGeminiConfigEnabled();
     }
 
     /** Logged in (or a guest while guest access is on) and allowed to use the frontend AI. */

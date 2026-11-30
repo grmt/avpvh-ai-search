@@ -44,8 +44,8 @@ final class AuditHardeningTest extends TestCase {
         self::assertSame(['edit_others_posts'], $access->filterPageCapabilities(['edit_others_posts'], 'edit_others_posts', 1, [123]));
     }
 
-    /** H2/M3: the full frontend needs a login, or guest access switched on. */
-    public function testFrontendNeedsLoginOrGuestAccess(): void {
+    /** H2/M3: the full frontend needs a login. */
+    public function testFrontendNeedsLogin(): void {
         $GLOBALS['security_caps'][1]['manage_options'] = true;
         self::assertTrue(FrontendAiAccess::currentVisitorCanUseFrontend());
         $GLOBALS['security_user'] = 0;
@@ -101,22 +101,6 @@ final class AuditHardeningTest extends TestCase {
                 self::assertStringContainsString('plain http(s)', $error->getMessage());
             }
         }
-    }
-
-    /** H7: a blocked IP does not spend the site-wide budget. */
-    public function testBlockedIpDoesNotDrainSiteBudget(): void {
-        for ($index = 0; $index < 120; $index++) {
-            GuestRateLimiter::enforce('geweb_search');
-        }
-        try {
-            GuestRateLimiter::enforce('geweb_search');
-            self::fail('The 121st request in a minute should be refused.');
-        } catch (RuntimeException $error) {
-            self::assertSame(429, $error->getCode());
-        }
-        $bucket = (int) floor(time() / DAY_IN_SECONDS);
-        $siteOption = '_transient_geweb_aisearch_guest_rate_' . hash('sha256', 'site_requests:' . $bucket);
-        self::assertSame(120, (int) get_option($siteOption));
     }
 
     /** H7: signed-in users other than administrators are rate limited too. */

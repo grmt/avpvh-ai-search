@@ -3432,6 +3432,129 @@ return;
 				// eslint-disable-next-line no-console
 				console.debug('Load conversation archive failed.', error);
 			}
+			await this.loadSharedConversations();
+		},
+
+		getShareWorkspaces() {
+			return Array.isArray(geweb_aisearch.share_workspaces) ? geweb_aisearch.share_workspaces : [];
+		},
+
+		async loadSharedConversations() {
+			this.sharedConversations = [];
+			if (!this.getShareWorkspaces().length) {
+				return;
+			}
+			try {
+				const response = await this.requestFrontendConversation('geweb_get_shared_conversations', {});
+				const shared = Array.isArray(response?.data?.conversations) ? response.data.conversations : [];
+				this.sharedConversations = shared.filter((entry) => entry && typeof entry === 'object' && !entry.isOwn);
+			} catch (error) {
+				// eslint-disable-next-line no-console
+				console.debug('Load shared conversations failed.', error);
+			}
+		},
+
+		async toggleConversationShare(entry, workspaceId) {
+			const shared = !(entry.sharedWorkspaceIds || []).includes(workspaceId);
+			try {
+				const response = await this.requestFrontendConversation('geweb_share_frontend_conversation', {
+					conversation_id: entry.id,
+					workspace_id: workspaceId,
+					shared: shared ? '1' : '0'
+				});
+				if (response?.success && Array.isArray(response.data?.shared_workspace_ids)) {
+					entry.sharedWorkspaceIds = response.data.shared_workspace_ids.map(String);
+					this.renderConversationOverview();
+				}
+			} catch (error) {
+				// eslint-disable-next-line no-console
+				console.debug('Sharing the chat failed.', error);
+			}
+		},
+
+		buildShareControls(entry) {
+			const workspaces = this.getShareWorkspaces();
+			if (!workspaces.length) {
+				return null;
+			}
+			const $controls = $('<div class="geweb-ai-overview-share"></div>');
+			workspaces.forEach((workspace) => {
+				const isShared = (entry.sharedWorkspaceIds || []).includes(String(workspace.id));
+				const label = isShared
+					? `${t('stopSharingWith', 'Stop sharing with')} ${workspace.name}`
+					: `${t('shareWith', 'Share with')} ${workspace.name}`;
+				const $chip = $('<button type="button" class="geweb-ai-overview-share-chip"></button>')
+					.toggleClass('is-shared', isShared)
+					.attr({ 'aria-pressed': isShared ? 'true' : 'false', title: label, 'aria-label': label })
+					.text(`👥 ${workspace.name}`);
+				$chip.on('click', (event) => {
+					event.preventDefault();
+					event.stopPropagation();
+					void this.toggleConversationShare(entry, String(workspace.id));
+				});
+				$controls.append($chip);
+			});
+			return $controls;
+		},
+
+		renderSharedConversationOverview() {
+			const shared = Array.isArray(this.sharedConversations) ? this.sharedConversations : [];
+			if (!shared.length) {
+				return;
+			}
+			const $section = $('<div class="geweb-ai-overview-shared"></div>');
+			$section.append($('<h3 class="geweb-ai-overview-shared-heading"></h3>').text(t('sharedWithMyGroups', 'Shared with my groups')));
+			shared.forEach((entry) => {
+				const summaryLabel = entry.summary || t('untitledConversation', 'Untitled chat');
+				const byline = `${entry.ownerName || ''} · ${entry.workspaceName || ''}`;
+				const $item = $('<button type="button" class="geweb-ai-overview-item geweb-ai-overview-item--shared"></button>')
+					.attr({ title: `${summaryLabel} (${byline})`, 'aria-label': `${summaryLabel} (${byline})` });
+				$item.append($('<div class="geweb-ai-overview-role"></div>').text(byline));
+				$item.append($('<div class="geweb-ai-overview-preview"></div>').text(summaryLabel));
+				$item.on('click', () => {
+					void this.loadSharedConversation(entry);
+				});
+				$section.append($item);
+			});
+			this.$conversationOverview.append($section);
+		},
+
+		async loadSharedConversation(entry) {
+			try {
+				const response = await this.requestFrontendConversation('geweb_get_shared_conversation', {
+					owner_id: entry.ownerId,
+					conversation_id: entry.id,
+					workspace_id: entry.workspaceId
+				});
+				if (!response?.success || !response?.data?.conversation) {
+					this.sharedConversations = (this.sharedConversations || []).filter((item) => item !== entry);
+					this.renderConversationOverview();
+					return false;
+				}
+				// A shared chat opens as a new chat of your own: asking a question
+				// continues your copy, never the owner's chat.
+				const copy = this.normalizeStoredConversation({ ...response.data.conversation, id: this.generateConversationId(), sharedWorkspaceIds: [] });
+				this.conversationId = copy.id;
+				this.conversationHistory = copy.messages;
+				this.compactedConversation = false;
+				this.currentContextSummary = '';
+				this.requestInFlight = false;
+				this.renderConversationMessages();
+				this.appendSystemNote(`${t('sharedChatBy', 'Shared by')} ${entry.ownerName || ''} (${entry.workspaceName || ''}). ${t('sharedChatContinues', 'A question you ask continues this as your own chat.')}`);
+				this.renderConversationOverview();
+				this.renderConversationSummary();
+				this.renderSources();
+				this.toggleSubmitButton();
+				this.syncStoredChatState();
+				if (GewebModal.isMobileWorkspaceNavigationActive()) {
+					GewebModal.setMobileWorkspacePane('main', { focusPane: true });
+				}
+				return true;
+			} catch (error) {
+				// eslint-disable-next-line no-console
+				console.debug('Load shared conversation failed.', error);
+				return false;
+			}
 		},
 
 		renderConversationOverview() {
@@ -3444,12 +3567,14 @@ return;
 
 			if (!this.conversationArchive.length) {
 				this.$conversationOverview.append($('<p class="geweb-ai-empty-panel"></p>').text(t('noChatsYet', 'No chats yet.')));
+				this.renderSharedConversationOverview();
 				return;
 			}
 
 			this.$conversationOverview.append($('<div class="geweb-ai-overview-list"></div>'));
 
 			this.renderMoreConversationOverviewItems();
+			this.renderSharedConversationOverview();
 			this.normalizeWorkspaceControlTitles(this.$conversationOverview);
 		},
 
@@ -3497,6 +3622,10 @@ return;
 				$item.append($metaRow);
 				$item.append($('<div class="geweb-ai-overview-role"></div>').text(t('savedChat', 'Saved chat')));
 				$item.append($('<div class="geweb-ai-overview-preview"></div>').text(summaryLabel));
+				const $shareControls = this.buildShareControls(entry);
+				if ($shareControls) {
+					$item.append($shareControls);
+				}
 				$item.on('click', async () => {
 					const loaded = await this.loadConversation(entry.id);
 					if (loaded && GewebModal.isMobileWorkspaceNavigationActive()) {
@@ -3834,6 +3963,7 @@ return;
 				contextSummary: String(entry.context_summary || entry.contextSummary || '').trim(),
 				summary: summary,
 				firstUserMessage: typeof entry.firstUserMessage === 'string' ? entry.firstUserMessage : this.getFirstUserMessageFromMessages(normalizedMessages),
+				sharedWorkspaceIds: Array.isArray(entry.sharedWorkspaceIds) ? entry.sharedWorkspaceIds.map(String) : [],
 				messages: normalizedMessages
 			};
 		},

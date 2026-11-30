@@ -185,4 +185,44 @@ class ConversationAjaxController {
 
         return $conversationId;
     }
+
+    public function ajaxShareFrontendConversation(): void {
+        $this->assertFrontendAccess();
+        $conversationId = isset($_POST['conversation_id']) ? FrontendAiContext::sanitizeConversationId(wp_unslash($_POST['conversation_id'])) : '';
+        $workspaceId = isset($_POST['workspace_id']) ? sanitize_key(wp_unslash($_POST['workspace_id'])) : '';
+        $shared = !empty($_POST['shared']) && $_POST['shared'] !== '0';
+
+        $sharedWith = (new ConversationSharing())->setShared($this->conversationManager, $conversationId, $workspaceId, $shared);
+        if ($sharedWith === null) {
+            wp_send_json_error(['message' => __('This chat cannot be shared with that group.', 'avpvh-ai-search')], 403);
+        }
+
+        wp_send_json_success(['conversation_id' => $conversationId, 'shared_workspace_ids' => $sharedWith]);
+    }
+
+    public function ajaxGetSharedConversations(): void {
+        $this->assertFrontendAccess();
+        wp_send_json_success(['conversations' => (new ConversationSharing())->getSharedSummaries()]);
+    }
+
+    public function ajaxGetSharedConversation(): void {
+        $this->assertFrontendAccess();
+        $ownerId = isset($_POST['owner_id']) ? absint(wp_unslash($_POST['owner_id'])) : 0;
+        $conversationId = isset($_POST['conversation_id']) ? FrontendAiContext::sanitizeConversationId(wp_unslash($_POST['conversation_id'])) : '';
+        $workspaceId = isset($_POST['workspace_id']) ? sanitize_key(wp_unslash($_POST['workspace_id'])) : '';
+
+        $conversation = (new ConversationSharing())->getSharedConversation($this->conversationManager, $ownerId, $conversationId, $workspaceId);
+        if ($conversation === null) {
+            wp_send_json_error(['message' => __('This shared chat is no longer available.', 'avpvh-ai-search')], 404);
+        }
+
+        wp_send_json_success(['conversation' => $conversation]);
+    }
+
+    private function assertFrontendAccess(): void {
+        check_ajax_referer('geweb_ai_search_search', 'nonce');
+        if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
+        }
+    }
 }

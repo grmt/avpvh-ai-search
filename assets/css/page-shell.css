@@ -475,3 +475,62 @@ body.geweb-ai-page.geweb-ai-page-pseudo-fullscreen .geweb-aisearch-modal-window-
         display: inline-flex;
     }
 }
+
+/* A page opened from a search result: every match marked, with previous / next. */
+mark.geweb-ai-find-mark {
+    background: #fde68a;
+    color: inherit;
+    padding: 0 1px;
+    border-radius: 2px;
+}
+mark.geweb-ai-find-mark--current {
+    background: #f59e0b;
+    color: #111827;
+    box-shadow: 0 0 0 2px rgba(180, 83, 9, 0.35);
+}
+.geweb-ai-find-bar {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100vw - 32px);
+    padding: 6px 8px 6px 12px;
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    border-radius: 999px;
+    background: rgba(255, 252, 235, 0.97);
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+    color: #1f2937;
+    font: 13px/1.3 system-ui, sans-serif;
+}
+.geweb-ai-find-bar-term {
+    overflow: hidden;
+    max-width: 16em;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.geweb-ai-find-bar-count {
+    color: #92400e;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.geweb-ai-find-bar-button {
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #334155;
+    font-size: 13px;
+    line-height: 28px;
+    cursor: pointer;
+}
+.geweb-ai-find-bar-button:hover,
+.geweb-ai-find-bar-button:focus-visible {
+    background: rgba(245, 158, 11, 0.2);
+}

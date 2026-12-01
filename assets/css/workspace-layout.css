@@ -335,6 +335,30 @@
     letter-spacing: 0;
     font-weight: 500;
 }
+.geweb-ai-inline-search-form .geweb-ai-search-mode {
+    flex: 0 0 auto;
+    width: auto;
+    max-width: 12em;
+    min-height: 30px;
+    margin: 0 4px 0 0;
+    padding: 0 22px 0 8px;
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    border-radius: 6px;
+    background-color: #fff;
+    color: #334155;
+    font-size: 12px;
+    line-height: 1.2;
+}
+/* The settings link says what it is, not only a gear. */
+.geweb-ai-page-toolbar-button--settings {
+    width: auto !important;
+    padding: 0 8px !important;
+    gap: 4px !important;
+}
+.geweb-ai-page-toolbar-button--settings .geweb-ai-page-toolbar-button-label {
+    display: inline !important;
+    font-size: 12px;
+}
 .geweb-ai-inline-search-submit {
     flex: 0 0 auto;
     width: 30px !important;

@@ -62,7 +62,7 @@ final class ChatMeilisearchService {
         $response = $this->connection->request('DELETE', '/indexes/' . self::INDEX_NAME, null, true, true);
         $taskUid = is_array($response) ? (int) ($response['taskUid'] ?? 0) : 0;
         if ($taskUid > 0) {
-            $this->connection->waitForTask($taskUid);
+            $this->connection->waitForTask($taskUid, true);
         }
     }
 

@@ -92,11 +92,12 @@ if (!function_exists('add_query_arg')) {
         if (is_array($args)) {
             $target = (string) $urlOrVal;
             $sep = strpos($target, '?') === false ? '?' : '&';
-            return $target . $sep . http_build_query($args);
+            // Like WordPress: values are added as given, not encoded.
+            return $target . $sep . implode('&', array_map(static fn($key, $value): string => $key . '=' . $value, array_keys($args), $args));
         }
         $target = (string) $url;
         $sep = strpos($target, '?') === false ? '?' : '&';
-        return $target . $sep . http_build_query([(string) $args => $urlOrVal]);
+        return $target . $sep . $args . '=' . $urlOrVal;
     }
 }
 if (!function_exists('shortcode_exists')) {

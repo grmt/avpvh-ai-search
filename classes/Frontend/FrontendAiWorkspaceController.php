@@ -71,6 +71,15 @@ class FrontendAiWorkspaceController {
             true
         );
 
+        // Marks the search term on a page opened from a search result.
+        wp_enqueue_script(
+            'geweb-ai-search-page-find',
+            AVPVH_SRCH_URL . 'assets/js/ai-page-find.js',
+            [],
+            AssetVersion::forRelativePath('assets/js/ai-page-find.js'),
+            true
+        );
+
         if (!$this->shouldLoadFullFrontendWorkspace()) {
             wp_enqueue_script(
                 'geweb-ai-search-launcher',
@@ -598,7 +607,7 @@ class FrontendAiWorkspaceController {
                         class="geweb-ai-icon-button geweb-ai-page-toolbar-button geweb-ai-page-toolbar-button--settings"
                         href="<?php echo esc_url(admin_url('admin.php?page=geweb-ai-search')); ?>"
                         aria-label="<?php echo esc_attr__('Open AI search settings', 'avpvh-ai-search'); ?>"
-                        title="<?php echo esc_attr__('Open AI search settings', 'avpvh-ai-search'); ?>"
+                        title="<?php echo esc_attr__('Plugin settings in the dashboard (administrators only)', 'avpvh-ai-search'); ?>"
                     >
                         <span class="geweb-ai-page-toolbar-button-icon" aria-hidden="true">⚙</span>
                         <span class="geweb-ai-page-toolbar-button-label"><?php echo esc_html__('Settings', 'avpvh-ai-search'); ?></span>
@@ -662,6 +671,7 @@ class FrontendAiWorkspaceController {
                         <?php if ($conversationId !== ''): ?>
                             <input type="hidden" name="geweb_ai_conversation" value="<?php echo esc_attr($conversationId); ?>">
                         <?php endif; ?>
+                        <?php $this->renderSearchModeSelect(); ?>
                         <button type="submit" class="geweb-ai-icon-button geweb-ai-inline-search-submit" aria-label="<?php echo esc_attr__('Search this site', 'avpvh-ai-search'); ?>">
                             <span aria-hidden="true">🔎</span>
                         </button>
@@ -680,7 +690,7 @@ class FrontendAiWorkspaceController {
                 </div>
             </div>
             <div class="geweb-ai-search-results-content">
-                <?php $passages = $query !== '' ? (new PassageIndex())->search($query) : null; ?>
+                <?php $passages = $query !== '' ? (new PassageIndex())->search($query, 20, FrontendAiContext::getRequestedSearchMode()) : null; ?>
                 <?php if (!empty($passages)): ?>
                     <?php $this->renderPassageResults($passages); ?>
                 <?php elseif ($query !== ''): ?>
@@ -722,7 +732,7 @@ class FrontendAiWorkspaceController {
      * Passages from the search index: document or page, the section, and the
      * matching words marked.
      *
-     * @param array<int,array{title:string,url:string,heading_path:string,snippet_html:string,source_type:string}> $passages
+     * @param array<int,array{title:string,url:string,heading_path:string,heading_html:string,snippet_html:string,source_type:string}> $passages
      */
     private function renderPassageResults(array $passages): void {
         ?>
@@ -734,12 +744,30 @@ class FrontendAiWorkspaceController {
                         <?php echo esc_html($passage['title']); ?>
                     </a>
                     <?php if ($passage['heading_path'] !== ''): ?>
-                        <div class="geweb-ai-passage-heading"><?php echo esc_html($passage['heading_path']); ?></div>
+                        <div class="geweb-ai-passage-heading"><?php echo wp_kses($passage['heading_html'], ['mark' => []]); ?></div>
                     <?php endif; ?>
                     <div class="geweb-ai-search-result-excerpt"><?php echo wp_kses($passage['snippet_html'], ['mark' => []]); ?></div>
                 </li>
             <?php endforeach; ?>
         </ul>
+        <?php
+    }
+
+    /** Similar words (the default), whole words only, or the exact phrase. */
+    private function renderSearchModeSelect(): void {
+        $current = FrontendAiContext::getRequestedSearchMode();
+        $modes = [
+            PassageIndex::MODE_SIMILAR => __('Similar words', 'avpvh-ai-search'),
+            PassageIndex::MODE_WORDS => __('Whole words', 'avpvh-ai-search'),
+            PassageIndex::MODE_PHRASE => __('Exact phrase', 'avpvh-ai-search'),
+        ];
+        ?>
+        <label class="screen-reader-text" for="geweb-ai-search-mode"><?php echo esc_html__('Match', 'avpvh-ai-search'); ?></label>
+        <select id="geweb-ai-search-mode" name="geweb_ai_search_mode" class="geweb-ai-search-mode" title="<?php echo esc_attr__('Similar words also finds typos and longer words that start with the search term; whole words finds only these words; exact phrase finds the words together, in this order.', 'avpvh-ai-search'); ?>">
+            <?php foreach ($modes as $value => $label): ?>
+                <option value="<?php echo esc_attr($value); ?>"<?php selected($current, $value); ?>><?php echo esc_html($label); ?></option>
+            <?php endforeach; ?>
+        </select>
         <?php
     }
 

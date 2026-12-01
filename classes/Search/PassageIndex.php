@@ -22,6 +22,10 @@ class PassageIndex {
     private const REBUILD_BATCH = 25;
     private const MARK_START = "\u{E000}";
     private const MARK_END = "\u{E001}";
+    /** Search modes: similar words (typos and word beginnings), whole words, or the exact phrase. */
+    public const MODE_SIMILAR = '';
+    public const MODE_WORDS = 'word';
+    public const MODE_PHRASE = 'phrase';
 
     private MeilisearchConnection $connection;
     private WorkspaceMembershipService $memberships;
@@ -131,7 +135,7 @@ class PassageIndex {
         if ($phase === 'start') {
             $deleted = $this->connection->request('DELETE', self::INDEX_PATH, null, true, true);
             if (is_array($deleted)) {
-                $this->connection->waitForTask((int) ($deleted['taskUid'] ?? 0));
+                $this->connection->waitForTask((int) ($deleted['taskUid'] ?? 0), true);
             }
             delete_option(self::OPTION_SETTINGS);
             $this->ensureSettings();
@@ -185,20 +189,20 @@ class PassageIndex {
      * Passages for a query that the current user may read; null when the
      * index cannot be searched (not configured, unreachable, no access).
      *
-     * @return array<int,array{title:string,url:string,heading_path:string,snippet_html:string,source_type:string}>|null
+     * @return array<int,array{title:string,url:string,heading_path:string,heading_html:string,snippet_html:string,source_type:string}>|null
      */
-    public function search(string $query, int $limit = 20): ?array {
-        $query = trim($query);
+    public function search(string $query, int $limit = 20, string $mode = self::MODE_SIMILAR): ?array {
+        $query = trim((string) preg_replace('/[\s"]+/u', ' ', mb_substr($query, 0, 200)));
         if ($query === '' || !MeilisearchConnection::isConfigured()) {
             return null;
         }
         $body = [
-            'q' => mb_substr($query, 0, 200),
+            'q' => self::meilisearchQuery($query, $mode),
             'limit' => $limit * 3,
             'attributesToRetrieve' => ['title', 'url', 'heading_path', 'source_type', 'post_ids'],
             'attributesToCrop' => ['content'],
             'cropLength' => 40,
-            'attributesToHighlight' => ['content'],
+            'attributesToHighlight' => ['content', 'heading_path'],
             'highlightPreTag' => self::MARK_START,
             'highlightPostTag' => self::MARK_END,
         ];
@@ -217,7 +221,7 @@ class PassageIndex {
         $results = [];
         foreach ((array) ($response['hits'] ?? []) as $hit) {
             if (is_array($hit) && self::currentUserCanReadHit($hit)) {
-                $results[] = self::formatHit($hit, $query);
+                $results[] = self::formatHit($hit, $query, $mode);
             }
             if (count($results) >= $limit) {
                 break;
@@ -280,24 +284,43 @@ class PassageIndex {
     }
 
     /**
-     * @param array<string,mixed> $hit
-     * @return array{title:string,url:string,heading_path:string,snippet_html:string,source_type:string}
+     * Whole words and phrases are quoted: Meilisearch then matches those words
+     * exactly, without typos or longer words that start with them.
      */
-    private static function formatHit(array $hit, string $query): array {
-        $snippet = (string) ($hit['_formatted']['content'] ?? '');
-        $snippetHtml = str_replace([self::MARK_START, self::MARK_END], ['<mark>', '</mark>'], esc_html(wp_strip_all_tags($snippet)));
+    public static function meilisearchQuery(string $query, string $mode): string {
+        if ($mode === self::MODE_PHRASE) {
+            return '"' . $query . '"';
+        }
+        if ($mode === self::MODE_WORDS) {
+            $words = preg_split('/\s+/u', $query, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            return implode(' ', array_map(static fn(string $word): string => '"' . $word . '"', $words));
+        }
+        return $query;
+    }
+
+    /**
+     * @param array<string,mixed> $hit
+     * @return array{title:string,url:string,heading_path:string,heading_html:string,snippet_html:string,source_type:string}
+     */
+    private static function formatHit(array $hit, string $query, string $mode): array {
         $sourceType = (string) ($hit['source_type'] ?? '');
         $url = (string) ($hit['url'] ?? '');
-        $plain = str_replace([self::MARK_START, self::MARK_END], '', $snippet);
+        $headingPath = (string) ($hit['heading_path'] ?? '');
         return [
             'title' => (string) ($hit['title'] ?? ''),
             'url' => $sourceType === 'post'
-                ? add_query_arg('geweb_ai_match', rawurlencode(mb_substr($query, 0, 80)), $url)
-                : ChatLetterComposer::passageUrl(['title' => '', 'url' => $url, 'text' => trim($plain, " .…\t\n")]),
-            'heading_path' => (string) ($hit['heading_path'] ?? ''),
-            'snippet_html' => $snippetHtml,
+                ? add_query_arg(array_filter(['geweb_ai_find' => rawurlencode($query), 'geweb_ai_find_mode' => $mode]), $url)
+                : ChatLetterComposer::passageUrl(['title' => '', 'url' => $url, 'text' => $query]),
+            'heading_path' => $headingPath,
+            'heading_html' => self::markedHtml((string) ($hit['_formatted']['heading_path'] ?? $headingPath)),
+            'snippet_html' => self::markedHtml((string) ($hit['_formatted']['content'] ?? '')),
             'source_type' => $sourceType,
         ];
+    }
+
+    /** Escaped text with the matched words in <mark>. */
+    private static function markedHtml(string $text): string {
+        return str_replace([self::MARK_START, self::MARK_END], ['<mark>', '</mark>'], esc_html(wp_strip_all_tags($text)));
     }
 
     private static function isPublic(\WP_Post $post): bool {

@@ -274,4 +274,15 @@ final class ChatLettersTest extends TestCase {
         self::assertSame(400, $refused['status']);
         $_POST = [];
     }
+
+    public function testAttachmentNamesAreSafeAndKeepTheirOriginalSpelling(): void {
+        $dir = $GLOBALS['avpvh_test_uploads_dir'] . '/claims';
+        @mkdir($dir, 0777, true);
+        file_put_contents($dir . '/één "x".pdf', '%PDF-1.4 een');
+        $eml = LetterEmailBuilder::build('Brief', 'Tekst [1].', [
+            ['title' => 'Een', 'url' => 'https://example.test/wp-content/uploads/claims/' . rawurlencode('één "x".pdf'), 'text' => ''],
+        ]);
+        self::assertStringContainsString('filename="__n _x_.pdf"; filename*=UTF-8\'\'' . rawurlencode('één "x".pdf'), $eml);
+        self::assertStringContainsString('name="__n _x_.pdf"', $eml);
+    }
 }

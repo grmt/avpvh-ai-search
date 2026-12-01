@@ -47,11 +47,13 @@ class LetterEmailBuilder {
             '--' . $alternative . '--',
         ];
         foreach ($attachments as $attachment) {
-            $name = self::encodeFileName(basename($attachment['path']));
+            $baseName = basename($attachment['path']);
+            $asciiName = self::asciiFileName($baseName);
             $lines[] = '--' . $mixed;
-            $lines[] = 'Content-Type: ' . $attachment['mime'] . '; name="' . $name . '"';
+            $lines[] = 'Content-Type: ' . $attachment['mime'] . '; name="' . $asciiName . '"';
             $lines[] = self::BASE64_ENCODING;
-            $lines[] = 'Content-Disposition: attachment; filename="' . $name . '"';
+            // RFC 2231: the exact name, percent-encoded, next to a plain ASCII fallback.
+            $lines[] = 'Content-Disposition: attachment; filename="' . $asciiName . '"; filename*=UTF-8\'\'' . rawurlencode($baseName);
             $lines[] = '';
             $lines[] = chunk_split(base64_encode((string) file_get_contents($attachment['path'])));
         }
@@ -114,9 +116,16 @@ class LetterEmailBuilder {
         return implode("\n", $lines);
     }
 
-    /** RFC 2047 for non-ASCII names; quotes and line breaks removed. */
-    private static function encodeFileName(string $name): string {
-        $name = str_replace(['"', "\r", "\n"], '', $name);
-        return preg_match('/^[\x20-\x7E]*$/', $name) === 1 ? $name : mb_encode_mimeheader($name, 'UTF-8', 'B', '');
+    /**
+     * A file name of letters, digits, dot, dash, underscore and space only, for
+     * the quoted filename parameter; other characters become an underscore.
+     *
+     * @psalm-taint-escape html
+     * @psalm-taint-escape has_quotes
+     * @psalm-taint-escape header
+     */
+    private static function asciiFileName(string $name): string {
+        $clean = (string) preg_replace('/[^A-Za-z0-9._ -]/u', '_', $name);
+        return trim($clean) !== '' ? $clean : 'attachment';
     }
 }

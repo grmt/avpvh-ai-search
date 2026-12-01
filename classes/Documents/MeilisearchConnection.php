@@ -37,7 +37,7 @@ class MeilisearchConnection {
         }
         $response = wp_remote_request($url . $path, $arguments);
         if (is_wp_error($response)) {
-            throw new \RuntimeException($response->get_error_message());
+            throw new MeilisearchException($response->get_error_message());
         }
         $status = wp_remote_retrieve_response_code($response);
         if ($allowNotFound && $status === 404) {
@@ -45,14 +45,14 @@ class MeilisearchConnection {
         }
         $decoded = json_decode(wp_remote_retrieve_body($response), true);
         if ($status < 200 || $status >= 300 || !is_array($decoded)) {
-            throw new \RuntimeException('Meilisearch request failed with HTTP ' . $status . '.');
+            throw new MeilisearchException('Meilisearch request failed with HTTP ' . $status . '.');
         }
         return $decoded;
     }
 
     public function waitForTask(int $taskUid): void {
         if ($taskUid <= 0) {
-            throw new \RuntimeException('Meilisearch did not return a task identifier.');
+            throw new MeilisearchException('Meilisearch did not return a task identifier.');
         }
         for ($attempt = 0; $attempt < 120; ++$attempt) {
             $task = $this->request('GET', '/tasks/' . $taskUid, null, true);
@@ -61,11 +61,11 @@ class MeilisearchConnection {
                 return;
             }
             if ($status === 'failed' || $status === 'canceled') {
-                throw new \RuntimeException('Meilisearch task failed: ' . wp_json_encode($task['error'] ?? []));
+                throw new MeilisearchException('Meilisearch task failed: ' . wp_json_encode($task['error'] ?? []));
             }
             usleep(250000);
         }
-        throw new \RuntimeException('Timed out waiting for Meilisearch task ' . $taskUid . '.');
+        throw new MeilisearchException('Timed out waiting for Meilisearch task ' . $taskUid . '.');
     }
 
     /** A URL is configured (constant, environment or the site options). */
@@ -76,7 +76,7 @@ class MeilisearchConnection {
     private function getUrl(): string {
         $url = self::configuredUrl();
         if ($url === '') {
-            throw new \RuntimeException('Meilisearch URL is not configured.');
+            throw new MeilisearchException('Meilisearch URL is not configured.');
         }
         return self::validateUrl($url);
     }
@@ -138,7 +138,7 @@ class MeilisearchConnection {
             $key = (string) get_option('meili_admin_key', '');
         }
         if ($key === '') {
-            throw new \RuntimeException('Meilisearch admin key is not configured.');
+            throw new MeilisearchException('Meilisearch admin key is not configured.');
         }
         return $key;
     }

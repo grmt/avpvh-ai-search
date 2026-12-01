@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Geweb\AISearch\{MarkdownCacheStore, MeilisearchConnection, PassageChunker, PassageIndex, PassageIndexAdminController, ReferencedDocumentMarkdownCacheStore};
+use Geweb\AISearch\{ChatArchiveRepository, ChatMeilisearchService, FrontendAiContext, FrontendAiWorkspaceController, MeilisearchException, MarkdownCacheStore, MeilisearchConnection, PassageChunker, PassageIndex, PassageIndexAdminController, ReferencedDocumentMarkdownCacheStore};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/security-stubs.php';
@@ -227,5 +227,117 @@ final class PassageSearchTest extends TestCase {
 
         unset($GLOBALS['avpvh_test_options']['meili_search_url']);
         self::assertFalse($this->callJson([$controller, 'ajaxStatus'])['data']['configured']);
+    }
+
+    /** @param array<string,mixed> $body */
+    private static function httpResponse(int $code, array $body): array {
+        return ['response' => ['code' => $code], 'body' => json_encode($body)];
+    }
+
+    public function testConnectionSendsTheRightKeyToTheRightPlace(): void {
+        $GLOBALS['avpvh_test_options'] += ['meili_search_key' => 'search-key', 'meili_admin_key' => 'admin-key'];
+        $GLOBALS['security_http'] = [];
+        $GLOBALS['security_http_responses'] = [
+            self::httpResponse(200, ['hits' => []]),
+            self::httpResponse(202, ['taskUid' => 5]),
+            ['response' => ['code' => 404], 'body' => '{}'],
+            self::httpResponse(500, ['message' => 'boom']),
+        ];
+        $connection = new MeilisearchConnection();
+
+        self::assertSame(['hits' => []], $connection->request('POST', '/indexes/x/search', ['q' => 'a'], false));
+        self::assertSame('Bearer search-key', $GLOBALS['security_http'][0]['args']['headers']['Authorization']);
+        self::assertSame('http://meilisearch:7700/indexes/x/search', $GLOBALS['security_http'][0]['url']);
+        self::assertSame(0, $GLOBALS['security_http'][0]['args']['redirection']);
+        self::assertSame(['taskUid' => 5], $connection->request('POST', '/indexes/x/documents', [], true));
+        self::assertSame('Bearer admin-key', $GLOBALS['security_http'][1]['args']['headers']['Authorization']);
+        self::assertNull($connection->request('GET', '/indexes/x/stats', null, true, true));
+        $this->expectException(MeilisearchException::class);
+        $connection->request('GET', '/indexes/x/stats', null, true);
+    }
+
+    public function testConnectionRefusesMissingKeysAndPublicHostsForTheMasterKey(): void {
+        $connection = new MeilisearchConnection();
+        try {
+            $connection->request('POST', '/indexes/x/documents', [], true);
+            self::fail('No admin key configured.');
+        } catch (MeilisearchException $missing) {
+            self::assertStringContainsString('admin key', $missing->getMessage());
+        }
+        unset($GLOBALS['avpvh_test_options']['meili_search_url']);
+        self::assertFalse(MeilisearchConnection::isConfigured());
+        $this->expectException(MeilisearchException::class);
+        $connection->request('POST', '/indexes/x/search', [], false);
+    }
+
+    public function testWaitingForTasks(): void {
+        $GLOBALS['avpvh_test_options']['meili_admin_key'] = 'admin-key';
+        $GLOBALS['security_http_responses'] = [
+            self::httpResponse(200, ['status' => 'processing']),
+            self::httpResponse(200, ['status' => 'succeeded']),
+            self::httpResponse(200, ['status' => 'failed', 'error' => ['code' => 'x']]),
+        ];
+        $connection = new MeilisearchConnection();
+        $connection->waitForTask(3);
+        try {
+            $connection->waitForTask(4);
+            self::fail('A failed task must be reported.');
+        } catch (MeilisearchException $failed) {
+            self::assertStringContainsString('task failed', $failed->getMessage());
+        }
+        $this->expectException(MeilisearchException::class);
+        $connection->waitForTask(0);
+    }
+
+    public function testChatArchiveSearchesAndSynchronizesThroughTheConnection(): void {
+        $this->meili->responses['#^POST /indexes/rsp_chats/search$#'] = ['hits' => [['id' => 'c1', 'path' => 'a/b.md', 'title' => 'Chat', '_formatted' => ['content' => '<b>x</b>']]]];
+        $repository = (new ReflectionClass(ChatArchiveRepository::class))->newInstanceWithoutConstructor();
+        $service = new ChatMeilisearchService($repository, $this->meili);
+        $hits = $service->search('rente');
+        self::assertSame('c1', $hits[0]['id']);
+        self::assertSame('x', $hits[0]['snippet']);
+        self::assertFalse($this->meili->callsTo('#/search$#')[0][3]);
+    }
+
+    public function testRequestsSeparateASearchFromAQuestionForTheAi(): void {
+        $_GET = ['geweb_ai_search' => 'rente'];
+        self::assertSame('rente', FrontendAiContext::getRequestedFrontendQuery());
+        self::assertSame('', FrontendAiContext::getRequestedAiQuery());
+        $_GET = ['geweb_ai_query' => 'Hoe hoog is de rente?'];
+        self::assertSame('Hoe hoog is de rente?', FrontendAiContext::getRequestedAiQuery());
+        $_GET = [];
+    }
+
+    public function testPassageResultsAreRenderedSafely(): void {
+        $controller = (new ReflectionClass(FrontendAiWorkspaceController::class))->newInstanceWithoutConstructor();
+        $render = new ReflectionMethod($controller, 'renderPassageResults');
+        ob_start();
+        $render->invoke($controller, [
+            ['title' => 'Vonnis <x>', 'url' => 'https://example.test/vonnis/?geweb_ai_match=rente', 'heading_path' => 'Vonnis › Rente', 'snippet_html' => 'De <mark>rente</mark><script>x</script>', 'source_type' => 'post'],
+            ['title' => 'Verzoek', 'url' => 'https://example.test/v.pdf', 'heading_path' => '', 'snippet_html' => 'tekst', 'source_type' => 'file'],
+        ]);
+        $html = (string) ob_get_clean();
+        self::assertStringContainsString('Vonnis &lt;x&gt;', $html);
+        self::assertStringContainsString('<div class="geweb-ai-passage-heading">Vonnis › Rente</div>', $html);
+        self::assertStringContainsString('De <mark>rente</mark>x', $html);
+        self::assertStringContainsString('target="_blank"', $html);
+        self::assertSame(1, substr_count($html, 'geweb-ai-passage-heading'));
+    }
+
+    public function testHooksIndexChangesOnlyWhenMeilisearchIsConfigured(): void {
+        $GLOBALS['security_actions'] = [];
+        $this->index()->registerHooks();
+        self::assertArrayHasKey('geweb_aisearch_post_markdown_saved', $GLOBALS['security_actions']);
+        ($GLOBALS['security_actions']['geweb_aisearch_post_markdown_deleted'])(10);
+        self::assertCount(1, $this->meili->callsTo('#/documents/delete$#'));
+        // A failing Meilisearch is logged, not passed on to the indexing that triggered it.
+        $this->meili->failure = new RuntimeException('down');
+        ($GLOBALS['security_actions']['geweb_aisearch_document_markdown_deleted'])('abc123');
+        self::assertCount(2, $this->meili->callsTo('#/documents/delete$#'));
+        // Without a configured Meilisearch nothing is sent.
+        unset($GLOBALS['avpvh_test_options']['meili_search_url']);
+        $this->meili->failure = null;
+        ($GLOBALS['security_actions']['geweb_aisearch_post_markdown_saved'])(10);
+        self::assertCount(2, $this->meili->callsTo('#/documents/delete$#'));
     }
 }

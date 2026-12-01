@@ -15,6 +15,7 @@ defined('ABSPATH') || exit;
  */
 class PassageIndex {
     public const INDEX = 'avpvh_passages';
+    private const INDEX_PATH = '/indexes/' . self::INDEX;
     private const OPTION_SETTINGS = 'geweb_aisearch_passage_index_settings';
     private const SETTINGS_VERSION = '1';
     private const PUBLIC_SCOPE = 'public';
@@ -56,14 +57,15 @@ class PassageIndex {
     public function indexPost(int $postId): void {
         $post = get_post($postId);
         $markdown = $post instanceof \WP_Post && self::isPublic($post) ? MarkdownCacheStore::findLatestMarkdown($postId) : '';
-        $workspaceId = $this->memberships->getPageWorkspaceId($postId);
-        $this->replaceSource('post-' . $postId, $markdown === '' ? [] : self::buildDocuments('post-' . $postId, [
+        $scope = $this->scopeOf($postId);
+        $documents = $markdown === '' ? [] : self::buildDocuments('post-' . $postId, [
             'source_type' => 'post',
             'title' => get_the_title($postId),
             'url' => (string) get_permalink($postId),
             'post_ids' => [$postId],
-            'workspace_ids' => [$workspaceId !== '' ? $workspaceId : self::PUBLIC_SCOPE],
-        ], $markdown));
+            'workspace_ids' => [$scope],
+        ], $markdown);
+        $this->replaceSource('post-' . $postId, $documents);
     }
 
     /** (Re)index one referenced document's passages. Chat archive documents stay out. */
@@ -76,17 +78,7 @@ class PassageIndex {
             return;
         }
 
-        $postIds = [];
-        $workspaceIds = [];
-        foreach ((array) ($item['posts'] ?? []) as $post) {
-            $postId = is_array($post) ? (int) ($post['id'] ?? 0) : 0;
-            $postObject = $postId > 0 ? get_post($postId) : null;
-            if ($postObject instanceof \WP_Post && self::isPublic($postObject)) {
-                $postIds[] = $postId;
-                $workspaceId = $this->memberships->getPageWorkspaceId($postId);
-                $workspaceIds[] = $workspaceId !== '' ? $workspaceId : self::PUBLIC_SCOPE;
-            }
-        }
+        [$postIds, $workspaceIds] = $this->publicReferencingPosts((array) ($item['posts'] ?? []));
         $niceName = trim((string) ($item['nice_name'] ?? ''));
         $this->replaceSource($sourceKey, self::buildDocuments($sourceKey, [
             'source_type' => 'file',
@@ -97,9 +89,35 @@ class PassageIndex {
         ], $cached['markdown']));
     }
 
+    /** The workspace a post belongs to, or the public scope. */
+    private function scopeOf(int $postId): string {
+        $workspaceId = $this->memberships->getPageWorkspaceId($postId);
+        return $workspaceId !== '' ? $workspaceId : self::PUBLIC_SCOPE;
+    }
+
+    /**
+     * The public posts that refer to a document, and their scopes.
+     *
+     * @param array<int,mixed> $posts
+     * @return array{0:array<int,int>,1:array<int,string>}
+     */
+    private function publicReferencingPosts(array $posts): array {
+        $postIds = [];
+        $scopes = [];
+        foreach ($posts as $post) {
+            $postId = is_array($post) ? (int) ($post['id'] ?? 0) : 0;
+            $postObject = $postId > 0 ? get_post($postId) : null;
+            if ($postObject instanceof \WP_Post && self::isPublic($postObject)) {
+                $postIds[] = $postId;
+                $scopes[] = $this->scopeOf($postId);
+            }
+        }
+        return [$postIds, $scopes];
+    }
+
     public function removeSource(string $sourceKey): void {
         $this->ensureSettings();
-        $this->connection->request('POST', '/indexes/' . self::INDEX . '/documents/delete', [
+        $this->connection->request('POST', self::INDEX_PATH . '/documents/delete', [
             'filter' => 'source_key = ' . wp_json_encode($sourceKey),
         ], true);
     }
@@ -111,7 +129,7 @@ class PassageIndex {
      */
     public function rebuildStep(string $phase, string $cursor): array {
         if ($phase === 'start') {
-            $deleted = $this->connection->request('DELETE', '/indexes/' . self::INDEX, null, true, true);
+            $deleted = $this->connection->request('DELETE', self::INDEX_PATH, null, true, true);
             if (is_array($deleted)) {
                 $this->connection->waitForTask((int) ($deleted['taskUid'] ?? 0));
             }
@@ -137,7 +155,7 @@ class PassageIndex {
      * @return array{documents:int,indexing:bool}|null
      */
     public function stats(): ?array {
-        $stats = $this->connection->request('GET', '/indexes/' . self::INDEX . '/stats', null, true, true);
+        $stats = $this->connection->request('GET', self::INDEX_PATH . '/stats', null, true, true);
         return is_array($stats)
             ? ['documents' => (int) ($stats['numberOfDocuments'] ?? 0), 'indexing' => !empty($stats['isIndexing'])]
             : null;
@@ -170,7 +188,7 @@ class PassageIndex {
         }
 
         try {
-            $response = $this->connection->request('POST', '/indexes/' . self::INDEX . '/search', $body, false);
+            $response = $this->connection->request('POST', self::INDEX_PATH . '/search', $body, false);
         } catch (\Throwable $error) {
             error_log('geweb-ai-search: passage search unavailable: ' . $error->getMessage());
             return null;
@@ -210,7 +228,7 @@ class PassageIndex {
         $this->removeSource($sourceKey);
         if ($documents !== []) {
             // Meilisearch runs the tasks of one index in order: delete, then add.
-            $this->connection->request('POST', '/indexes/' . self::INDEX . '/documents?primaryKey=id', $documents, true);
+            $this->connection->request('POST', self::INDEX_PATH . '/documents?primaryKey=id', $documents, true);
         }
     }
 
@@ -219,7 +237,7 @@ class PassageIndex {
             return;
         }
         // Updating the settings of a missing index creates it.
-        $this->connection->request('PATCH', '/indexes/' . self::INDEX . '/settings', [
+        $this->connection->request('PATCH', self::INDEX_PATH . '/settings', [
             'searchableAttributes' => ['title', 'heading_path', 'content'],
             'filterableAttributes' => ['source_key', 'source_type', 'workspace_ids', 'post_ids'],
         ], true);

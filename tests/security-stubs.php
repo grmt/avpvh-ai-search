@@ -51,6 +51,9 @@ function delete_metadata(string $type, int $id, string $key, $value = '', bool $
 function delete_post_meta_by_key(string $key): void {}
 function wp_remote_request(string $url, array $args): array {
     $GLOBALS['security_http'][] = ['url' => $url, 'args' => $args, 'key_present' => get_option('geweb_aisearch_encryption_key') !== false];
+    if (!empty($GLOBALS['security_http_responses'])) {
+        return array_shift($GLOBALS['security_http_responses']);
+    }
     return ['response' => ['code' => 200], 'body' => json_encode(['access_token' => 'issued-access-token', 'expires_in' => 3600])];
 }
 function wp_remote_post(string $url, array $args): array { return wp_remote_request($url, $args); }
@@ -86,6 +89,7 @@ if (!function_exists('get_userdata')) { function get_userdata(int $id) { return 
 if (!function_exists('get_locale')) { function get_locale(): string { return $GLOBALS['security_locale'] ?? 'en_US'; } }
 if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return ($GLOBALS['security_the_id'] ?? 0) > 0 || ($GLOBALS['security_queried'] ?? 0) > 0; } }
 if (!function_exists('do_action')) { function do_action(string $hook, ...$args): void { $GLOBALS['security_actions_done'][] = [$hook, $args]; } }
+if (!function_exists('add_action')) { function add_action(string $hook, $callback, int $priority = 10, int $args = 1): void { $GLOBALS['security_actions'][$hook] = $callback; } }
 class WP_REST_Request {
     public function __construct(private array $params = []) {}
     public function get_param(string $name) { return $this->params[$name] ?? null; }

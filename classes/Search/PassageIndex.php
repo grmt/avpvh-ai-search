@@ -150,6 +150,26 @@ class PassageIndex {
     }
 
     /**
+     * Whether the search key may search the passage index: "ok", "no_access"
+     * (the key is refused), "no_key", or "no_index" (build the index first).
+     */
+    public function searchAccess(): string {
+        try {
+            $this->connection->request('POST', self::INDEX_PATH . '/search', ['q' => '', 'limit' => 0], false);
+            return 'ok';
+        } catch (\UnexpectedValueException $missingKey) {
+            return 'no_key';
+        } catch (MeilisearchException $refused) {
+            return $refused->getCode() === 404 ? 'no_index' : 'no_access';
+        }
+    }
+
+    /** A search-only key for the chat archive and the passage index. */
+    public function createSearchKey(): void {
+        $this->connection->createSearchKey([ChatMeilisearchService::INDEX_NAME, self::INDEX]);
+    }
+
+    /**
      * Number of passages and whether Meilisearch is still indexing; null when the index does not exist.
      *
      * @return array{documents:int,indexing:bool}|null

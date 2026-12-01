@@ -14,6 +14,8 @@ defined('ABSPATH') || exit;
  * pinned URL or a host on the internal network.
  */
 class MeilisearchConnection {
+    public const OPTION_OWN_SEARCH_KEY = 'geweb_aisearch_meili_search_key_encrypted';
+
     /**
      * @param mixed $payload
      * @return array<string,mixed>|null
@@ -45,7 +47,7 @@ class MeilisearchConnection {
         }
         $decoded = json_decode(wp_remote_retrieve_body($response), true);
         if ($status < 200 || $status >= 300 || !is_array($decoded)) {
-            throw new MeilisearchException('Meilisearch request failed with HTTP ' . $status . '.');
+            throw new MeilisearchException('Meilisearch request failed with HTTP ' . $status . '.', $status);
         }
         return $decoded;
     }
@@ -122,13 +124,38 @@ class MeilisearchConnection {
         return untrailingslashit(trim($url));
     }
 
+    /**
+     * The plugin's own search-only key (created from the Files tab) when there
+     * is one, else the site's search key. Never the master key.
+     */
     private function getSearchKey(): string {
-        // Never fall back to the master key for searches.
-        $key = (string) get_option('meili_search_key', '');
+        $ownKey = Encryption::decrypt((string) get_option(self::OPTION_OWN_SEARCH_KEY, ''));
+        $key = $ownKey !== '' ? $ownKey : (string) get_option('meili_search_key', '');
         if ($key === '') {
             throw new \UnexpectedValueException('Meilisearch search key is not configured.');
         }
         return $key;
+    }
+
+    /**
+     * Create a key that may only search the given indexes, and use it from now
+     * on. The site's existing search key is left as it is.
+     *
+     * @param array<int,string> $indexes
+     */
+    public function createSearchKey(array $indexes): void {
+        $created = $this->request('POST', '/keys', [
+            'name' => 'AV-PvH AI Search (search only)',
+            'description' => 'Created by AV-PvH AI Search to search ' . implode(', ', $indexes) . '.',
+            'actions' => ['search'],
+            'indexes' => array_values($indexes),
+            'expiresAt' => null,
+        ], true);
+        $key = is_array($created) ? (string) ($created['key'] ?? '') : '';
+        if ($key === '') {
+            throw new MeilisearchException('Meilisearch did not return the new key.');
+        }
+        update_option(self::OPTION_OWN_SEARCH_KEY, Encryption::encrypt($key), false);
     }
 
     private function getAdminKey(): string {

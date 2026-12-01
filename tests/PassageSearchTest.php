@@ -218,7 +218,7 @@ final class PassageSearchTest extends TestCase {
         $GLOBALS['security_caps'][1]['manage_options'] = true;
         $this->meili->responses['#/stats$#'] = ['numberOfDocuments' => 3, 'isIndexing' => false];
         $status = $this->callJson([$controller, 'ajaxStatus']);
-        self::assertSame(['configured' => true, 'exists' => true, 'documents' => 3, 'indexing' => false], $status['data']);
+        self::assertSame(['configured' => true, 'exists' => true, 'documents' => 3, 'indexing' => false, 'search_access' => 'ok'], $status['data']);
 
         $_POST = ['phase' => 'posts', 'cursor' => '10'];
         self::assertSame('files', $this->callJson([$controller, 'ajaxRebuildStep'])['data']['phase']);
@@ -339,5 +339,56 @@ final class PassageSearchTest extends TestCase {
         $this->meili->failure = null;
         ($GLOBALS['security_actions']['geweb_aisearch_post_markdown_saved'])(10);
         self::assertCount(2, $this->meili->callsTo('#/documents/delete$#'));
+    }
+
+    public function testSearchAccessIsReportedInPlainTerms(): void {
+        $index = $this->index();
+        self::assertSame('ok', $index->searchAccess());
+        $this->meili->failure = new MeilisearchException('HTTP 403', 403);
+        self::assertSame('no_access', $index->searchAccess());
+        $this->meili->failure = new MeilisearchException('HTTP 404', 404);
+        self::assertSame('no_index', $index->searchAccess());
+        $this->meili->failure = new UnexpectedValueException('no key');
+        self::assertSame('no_key', $index->searchAccess());
+    }
+
+    public function testCreatedSearchKeyIsStoredEncryptedAndUsedForSearching(): void {
+        putenv('GEWEB_AISEARCH_ENCRYPTION_KEY');
+        $GLOBALS['avpvh_test_options'] += ['meili_admin_key' => 'admin-key', 'meili_search_key' => 'old-site-key'];
+        $GLOBALS['security_http'] = [];
+        $GLOBALS['security_http_responses'] = [
+            self::httpResponse(201, ['key' => 'new-search-key', 'actions' => ['search']]),
+            self::httpResponse(200, ['hits' => []]),
+        ];
+        $connection = new MeilisearchConnection();
+        $connection->createSearchKey(['rsp_chats', 'avpvh_passages']);
+
+        $created = json_decode($GLOBALS['security_http'][0]['args']['body'], true);
+        self::assertSame('http://meilisearch:7700/keys', $GLOBALS['security_http'][0]['url']);
+        self::assertSame('Bearer admin-key', $GLOBALS['security_http'][0]['args']['headers']['Authorization']);
+        self::assertSame(['search'], $created['actions']);
+        self::assertSame(['rsp_chats', 'avpvh_passages'], $created['indexes']);
+        $stored = (string) get_option(MeilisearchConnection::OPTION_OWN_SEARCH_KEY);
+        self::assertNotSame('', $stored);
+        self::assertStringNotContainsString('new-search-key', $stored);
+        self::assertSame('old-site-key', get_option('meili_search_key'), 'the site key stays as it was');
+
+        $connection->request('POST', '/indexes/avpvh_passages/search', ['q' => 'x'], false);
+        self::assertSame('Bearer new-search-key', $GLOBALS['security_http'][1]['args']['headers']['Authorization']);
+
+        $GLOBALS['security_http_responses'] = [self::httpResponse(201, ['name' => 'no key returned'])];
+        $this->expectException(MeilisearchException::class);
+        $connection->createSearchKey(['avpvh_passages']);
+    }
+
+    public function testCreateSearchKeyEndpoint(): void {
+        $controller = new PassageIndexAdminController(fn(): PassageIndex => $this->index());
+        self::assertSame(403, $this->callJson([$controller, 'ajaxCreateSearchKey'])['status']);
+        $GLOBALS['security_caps'][1]['manage_options'] = true;
+        $this->meili->responses['#^POST /keys$#'] = ['key' => 'k'];
+        self::assertSame(['search_access' => 'ok'], $this->callJson([$controller, 'ajaxCreateSearchKey'])['data']);
+        self::assertSame(['rsp_chats', 'avpvh_passages'], $this->meili->callsTo('#^POST /keys$#')[0][2]['indexes']);
+        $this->meili->failure = new MeilisearchException('HTTP 403', 403);
+        self::assertSame(500, $this->callJson([$controller, 'ajaxCreateSearchKey'])['status']);
     }
 }

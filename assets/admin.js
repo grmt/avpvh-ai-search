@@ -1675,6 +1675,14 @@ return;
 						dataType: 'json',
 						data: { nonce: gewebAisearchAdmin.adminActionNonce, ...data }
 				});
+				const $keyButton = $('<button type="button" class="button" id="geweb-passage-index-create-key" style="display:none;">Create search key</button>');
+				$passageButton.after($keyButton);
+				const searchAccessText = {
+						ok: 'Search works.',
+						no_access: 'The search key has no access to the passage index: click "Create search key".',
+						no_key: 'There is no search key: click "Create search key".',
+						no_index: '',
+				};
 				const showPassageIndexStatus = () => {
 						postPassageIndex({ action: 'geweb_passage_index_status' }).done((response) => {
 								const data = response?.data || {};
@@ -1685,9 +1693,26 @@ return;
 								}
 								const count = Number(data.documents || 0);
 								const indexingNote = data.indexing ? ' (Meilisearch is still processing)' : '';
-								$passageStatus.text(data.exists ? `${count} passages in the index${indexingNote}.` : 'The index has not been built yet.');
+								const access = String(data.search_access || '');
+								const indexText = data.exists ? `${count} passages in the index${indexingNote}.` : 'The index has not been built yet.';
+								$passageStatus.text(`${indexText} ${searchAccessText[access] || ''}`.trim());
+								$keyButton.toggle(access === 'no_access' || access === 'no_key');
 						}).fail(() => $passageStatus.text('Could not read the index status.'));
 				};
+				$keyButton.on('click', () => {
+						$keyButton.prop('disabled', true);
+						$passageStatus.text('Creating a search-only key…');
+						postPassageIndex({ action: 'geweb_passage_index_create_search_key' }).done((response) => {
+								if (!response?.success) {
+										$passageStatus.text(String(response?.data?.message || 'Could not create the key.'));
+										return;
+								}
+								$passageStatus.text(response.data.search_access === 'ok' ? 'Search key created. Search works.' : 'Search key created.');
+								$keyButton.hide();
+						}).fail((xhr) => {
+								$passageStatus.text(String(xhr?.responseJSON?.data?.message || 'Could not create the key.'));
+						}).always(() => $keyButton.prop('disabled', false));
+				});
 				const runPassageRebuildStep = (phase, cursor, processed) => {
 						postPassageIndex({ action: 'geweb_passage_index_rebuild_step', phase, cursor }).done((response) => {
 								if (!response?.success) {

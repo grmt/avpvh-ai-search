@@ -21,6 +21,7 @@ class PassageIndexAdminController {
     public function registerHooks(): void {
         add_action('wp_ajax_geweb_passage_index_status', [$this, 'ajaxStatus']);
         add_action('wp_ajax_geweb_passage_index_rebuild_step', [$this, 'ajaxRebuildStep']);
+        add_action('wp_ajax_geweb_passage_index_create_search_key', [$this, 'ajaxCreateSearchKey']);
     }
 
     public function ajaxStatus(): void {
@@ -29,7 +30,9 @@ class PassageIndexAdminController {
             wp_send_json_success(['configured' => false, 'message' => __('Meilisearch is not configured on this site.', 'avpvh-ai-search')]);
         }
         try {
-            $stats = ($this->indexFactory)()->stats();
+            $index = ($this->indexFactory)();
+            $stats = $index->stats();
+            $searchAccess = $stats !== null ? $index->searchAccess() : 'no_index';
         } catch (\Throwable $error) {
             wp_send_json_success(['configured' => true, 'message' => $error->getMessage()]);
         }
@@ -38,6 +41,7 @@ class PassageIndexAdminController {
             'exists' => $stats !== null,
             'documents' => (int) ($stats['documents'] ?? 0),
             'indexing' => !empty($stats['indexing']),
+            'search_access' => $searchAccess,
         ]);
     }
 
@@ -54,6 +58,18 @@ class PassageIndexAdminController {
             wp_send_json_error(['message' => $error->getMessage()], 500);
         }
         wp_send_json_success($step);
+    }
+
+    public function ajaxCreateSearchKey(): void {
+        $this->authorize();
+        try {
+            $index = ($this->indexFactory)();
+            $index->createSearchKey();
+            $searchAccess = $index->searchAccess();
+        } catch (\Throwable $error) {
+            wp_send_json_error(['message' => $error->getMessage()], 500);
+        }
+        wp_send_json_success(['search_access' => $searchAccess]);
     }
 
     private function authorize(): void {

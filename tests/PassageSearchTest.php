@@ -391,4 +391,56 @@ final class PassageSearchTest extends TestCase {
         $this->meili->failure = new MeilisearchException('HTTP 403', 403);
         self::assertSame(500, $this->callJson([$controller, 'ajaxCreateSearchKey'])['status']);
     }
+
+    public function testChatArchiveSyncReplacesItsIndex(): void {
+        // Without a chat archive on disk the repository has no documents to send.
+        $repository = new ChatArchiveRepository();
+        $this->meili->responses['#^DELETE /indexes/rsp_chats$#'] = ['taskUid' => 3];
+        $result = (new ChatMeilisearchService($repository, $this->meili))->synchronize();
+
+        self::assertSame(['index' => 'rsp_chats', 'documents' => 0], $result);
+        self::assertSame(['DELETE /indexes/rsp_chats', 'POST /indexes/rsp_chats/documents?primaryKey=id', 'PATCH /indexes/rsp_chats/settings'],
+            array_map(static fn(array $call): string => $call[0] . ' ' . $call[1], $this->meili->calls));
+        self::assertTrue($this->meili->calls[1][3], 'indexing uses the admin key');
+
+        $this->meili->calls = [];
+        $this->meili->responses['#^DELETE /indexes/rsp_chats$#'] = null;
+        (new ChatMeilisearchService($repository, $this->meili))->synchronize();
+        self::assertSame('DELETE', $this->meili->calls[0][0]);
+    }
+
+    public function testAdminEndpointsReportMeilisearchErrors(): void {
+        $GLOBALS['security_caps'][1]['manage_options'] = true;
+        $controller = new PassageIndexAdminController(fn(): PassageIndex => $this->index());
+        $this->meili->failure = new MeilisearchException('connection refused');
+        self::assertSame(['configured' => true, 'message' => 'connection refused'], $this->callJson([$controller, 'ajaxStatus'])['data']);
+        $_POST = ['phase' => 'files', 'cursor' => ''];
+        self::assertSame(500, $this->callJson([$controller, 'ajaxRebuildStep'])['status']);
+
+        $this->meili->failure = null;
+        $this->meili->responses['#/stats$#'] = null;
+        self::assertSame('no_index', $this->callJson([$controller, 'ajaxStatus'])['data']['search_access']);
+    }
+
+    public function testRebuildStartsCleanWhenThereIsNoIndexYet(): void {
+        $this->meili->responses['#^DELETE /indexes/avpvh_passages$#'] = null;
+        self::assertSame('posts', $this->index()->rebuildStep('start', '')['phase']);
+        self::assertCount(1, $this->meili->callsTo('#/settings$#'));
+        $this->index()->removeSource('post-1');
+        self::assertCount(1, $this->meili->callsTo('#/settings$#'), 'settings are applied once');
+    }
+
+    public function testUnknownDocumentsAreRemovedFromTheIndex(): void {
+        $this->index()->indexDocument('unknown');
+        self::assertSame('source_key = "file-unknown"', $this->meili->callsTo('#/documents/delete$#')[0][2]['filter']);
+        self::assertSame([], $this->meili->callsTo('#primaryKey=id$#'));
+        self::assertNull(PassageIndex::findOverviewItem('abc123'));
+    }
+
+    public function testHeadingsDirectlyBelowTextStartANewPassage(): void {
+        $passages = PassageChunker::split("Intro zonder kop.\n# Hoofdstuk\nTekst direct onder de kop.\n## Sub\nMeer.");
+        self::assertSame(['', 'Hoofdstuk', 'Hoofdstuk › Sub'], array_column($passages, 'heading_path'));
+        self::assertSame('Tekst direct onder de kop.', $passages[1]['content']);
+        self::assertSame([], PassageChunker::split("---\ntitle: x\n---\n"));
+    }
 }

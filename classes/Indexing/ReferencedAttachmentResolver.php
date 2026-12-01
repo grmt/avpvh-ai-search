@@ -147,7 +147,24 @@ class ReferencedAttachmentResolver {
         return explode('?', $normalizedUrl, 2)[0];
     }
 
+    /** The checked file path for a link (inside uploads, an allowed type), or null. */
     private static function resolveUploadsPathFromUrl(string $normalizedUrl, string $baseUrl, string $baseDir): ?string {
+        $filePath = self::confineToUploads($normalizedUrl, $baseUrl, $baseDir);
+        return $filePath !== null && self::isAcceptableReferencedPath($filePath) ? $filePath : null;
+    }
+
+    /**
+     * The real path a link points to inside uploads (or would, for a missing
+     * file), or null: never a symlink out, a dot or private path, or anything
+     * outside uploads. This check is what makes a path from a link safe to
+     * open, so it ends the taint for file access.
+     *
+     * @psalm-taint-escape file
+     * @psalm-taint-escape ssrf
+     * @psalm-taint-escape url_component
+     * @psalm-taint-escape url_path
+     */
+    private static function confineToUploads(string $normalizedUrl, string $baseUrl, string $baseDir): ?string {
         $relativePath = self::extractSafeRelativeUploadPath($normalizedUrl, $baseUrl);
         $realBase = realpath($baseDir);
         $filePath = null;
@@ -156,11 +173,9 @@ class ReferencedAttachmentResolver {
             $filePath = realpath($candidate) ?: self::resolveMissingFilePath($candidate);
         }
         $prefix = $realBase !== false ? rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR : '';
-        if ($filePath === null || !str_starts_with($filePath, $prefix) || self::isPrivatePath($filePath, $prefix)) {
-            return null;
-        }
-
-        return self::isAcceptableReferencedPath($filePath) ? $filePath : null;
+        return $filePath !== null && str_starts_with($filePath, $prefix) && !self::isPrivatePath($filePath, $prefix)
+            ? $filePath
+            : null;
     }
 
     /** The decoded path below the uploads URL, or null for anything that is not a plain path there. */

@@ -42,7 +42,7 @@ jobs:
   plugin-checks:
     name: "Shared"
     needs: build
-    uses: grmt/wp-plugin-ci/.github/workflows/plugin-checks.yml@e66878a437e898d32dcf31993e0de882283f68dd
+    uses: grmt/wp-plugin-ci/.github/workflows/plugin-checks.yml@3cad326de13d0e8db710441bd77b0ea638f786a8
     with:
       slug: avpvh-ai-search
       artifact: build-artifact
@@ -50,6 +50,9 @@ jobs:
       # geweb names until a migration to avpvh_srch_ (see readme 3.0.0).
       # PHPStan off until the existing findings are worked through.
       phpstan-level: ""
+      # Psalm taint analysis: request input that reaches SQL, output, headers,
+      # files or network requests without escaping or validation fails CI.
+      psalm-taint: true
       # outdated_tested_upto_header: not on WordPress.org; it updates from
       # GitHub Releases (Update URI), so plugin_updater_detected is expected.
       ignore-codes: |
@@ -60,7 +63,7 @@ jobs:
   # Shared tests, coverage (Codecov OIDC) and SonarQube Cloud analysis.
   quality:
     name: "Quality"
-    uses: grmt/wp-plugin-ci/.github/workflows/quality.yml@e66878a437e898d32dcf31993e0de882283f68dd
+    uses: grmt/wp-plugin-ci/.github/workflows/quality.yml@3cad326de13d0e8db710441bd77b0ea638f786a8
     permissions:
       contents: read
       id-token: write

@@ -760,6 +760,16 @@ $fieldHelper = new \Geweb\AISearch\AdminSettingFieldHelper();
             </form>
 
             <div class="geweb-settings-tab-panel" data-geweb-tab-panel="documents" <?php echo $activeTab === 'documents' ? '' : 'style="display:none;"'; ?>>
+                <div id="geweb-passage-index-panel" style="margin:0 0 16px; padding:12px 16px; background:#fff; border:1px solid #dcdcde; max-width:900px;">
+                    <strong>Search index (Meilisearch)</strong>
+                    <p class="description" style="margin:4px 0 8px;">
+                        Passages from indexed pages and documents, for the search box in the AI workspace (no AI, no cost per search). Kept up to date when pages and documents are indexed; rebuild once to include everything indexed before.
+                    </p>
+                    <p style="margin:0; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <button type="button" class="button" id="geweb-passage-index-rebuild">Rebuild search index</button>
+                        <span id="geweb-passage-index-status" class="description">Checking…</span>
+                    </p>
+                </div>
                 <p class="description" style="margin-top:0; max-width: 900px;">
                     This Files tab shows documents from File List, whether they have been uploaded to the Gemini store, and whether they are referenced from pages or posts.
                 </p>

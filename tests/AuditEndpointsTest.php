@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Geweb\AISearch\{AdminPageConfigBuilder, Encryption, GuestAccess, MarkdownCacheStore, ReferencedDocumentMarkdownCacheStore, WorkspaceMembershipService, AiChatJobStore, ChatMeilisearchService, ConversationAjaxController, ConversationManager, FrontendAiPromptManager, Gemini, GeminiStoreClient, GeminiStoreClientException, GeminiUploadClient, GeminiVisionClient, GuestRateLimiter, ImageOcrService, ReferencedDocumentGeminiUploadService, SimpleFileListSupport, UserScope, WP, WPAjaxTrait, XlsxMarkdownExtractor};
+use Geweb\AISearch\{MeilisearchConnection, AdminPageConfigBuilder, Encryption, GuestAccess, MarkdownCacheStore, ReferencedDocumentMarkdownCacheStore, WorkspaceMembershipService, AiChatJobStore, ConversationAjaxController, ConversationManager, FrontendAiPromptManager, Gemini, GeminiStoreClient, GeminiStoreClientException, GeminiUploadClient, GeminiVisionClient, GuestRateLimiter, ImageOcrService, ReferencedDocumentGeminiUploadService, SimpleFileListSupport, UserScope, WP, WPAjaxTrait, XlsxMarkdownExtractor};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/security-stubs.php';
@@ -93,7 +93,7 @@ final class AuditEndpointsTest extends TestCase {
     }
 
     public function testMeilisearchUrlAndSearchKeyConfiguration(): void {
-        $service = (new ReflectionClass(ChatMeilisearchService::class))->newInstanceWithoutConstructor();
+        $service = new MeilisearchConnection();
         $getUrl = new ReflectionMethod($service, 'getUrl');
         $getSearchKey = new ReflectionMethod($service, 'getSearchKey');
 

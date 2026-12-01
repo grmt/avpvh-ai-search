@@ -30,6 +30,21 @@ Slow a headed run down to follow it: `E2E_DEMO_DELAY_MS=1500 npm run test:e2e:he
 To use the installed Google Chrome instead of Playwright's Chromium:
 `E2E_BROWSER_CHANNEL=chrome npm run test:e2e`.
 
+## Passage search (needs Meilisearch)
+
+`passage-search.spec.js` is skipped unless `E2E_MEILISEARCH=1`. It needs a
+Meilisearch on the wp-env network and the site options pointing at it:
+
+```bash
+net=$(docker network ls --format '{{.Name}}' | grep -m1 'wp-env-avpvh-ai-search.*_default')
+docker run -d --name avpvh-meili-test --network "$net" --network-alias meilisearch \
+  -e MEILI_MASTER_KEY=testmasterkey-1234567890 getmeili/meilisearch:v1.12
+for o in "meili_search_url http://meilisearch:7700" "meili_admin_key testmasterkey-1234567890" \
+         "meili_search_key testmasterkey-1234567890"; do npx wp-env run cli wp option update $o; done
+# a page with a "Wettelijke rente" section in its Markdown cache, then:
+E2E_MEILISEARCH=1 npm run test:e2e -- --project=desktop tests/e2e/passage-search.spec.js
+```
+
 ## Run against a real site
 
 Credentials come from your shell, never from the repository:

@@ -58,6 +58,14 @@ return;
 	        }
 	    },
 
+	    openFrontendAiSearch(query) {
+	        const url = new URL(this.buildFrontendAiPageUrl('', globalThis.GewebAIChat.conversationId || ''), globalThis.location?.origin);
+	        if (query) {
+	            url.searchParams.set('geweb_ai_search', query);
+	        }
+	        globalThis.location.href = url.toString();
+	    },
+
 	    openFrontendAiPage(query) {
 	        globalThis.location.href = this.buildFrontendAiPageUrl(query, globalThis.GewebAIChat.getTargetConversationIdForQuery(query));
 	    },
@@ -1386,7 +1394,13 @@ return;
 	        $form.data('gewebAiSearchBound', true);
 	        $form.on('submit', (event) => {
 	            event.preventDefault();
-	            this.openFrontendAiPage(String($input.val() || '').trim());
+	            const query = String($input.val() || '').trim();
+	            // The workspace's own search box searches only; other search boxes ask the AI.
+	            if ($form.hasClass('geweb-ai-inline-search-form')) {
+	                this.openFrontendAiSearch(query);
+	                return;
+	            }
+	            this.openFrontendAiPage(query);
 	        });
 
 	        globalThis.setTimeout(syncPlaceholder, 0);

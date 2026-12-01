@@ -1665,6 +1665,83 @@ return;
 				}
 				selectPromptHistoryItem($initialItem);
 		}
+		const $passageIndexPanel = $('#geweb-passage-index-panel');
+		if ($passageIndexPanel.length) {
+				const $passageStatus = $('#geweb-passage-index-status');
+				const $passageButton = $('#geweb-passage-index-rebuild');
+				const postPassageIndex = (data) => $.ajax({
+						url: getAdminAjaxUrl(),
+						type: 'POST',
+						dataType: 'json',
+						data: { nonce: gewebAisearchAdmin.adminActionNonce, ...data }
+				});
+				const $keyButton = $('<button type="button" class="button" id="geweb-passage-index-create-key" style="display:none;">Create search key</button>');
+				$passageButton.after($keyButton);
+				const searchAccessText = {
+						ok: 'Search works.',
+						no_access: 'The search key has no access to the passage index: click "Create search key".',
+						no_key: 'There is no search key: click "Create search key".',
+						no_index: '',
+				};
+				const showPassageIndexStatus = () => {
+						postPassageIndex({ action: 'geweb_passage_index_status' }).done((response) => {
+								const data = response?.data || {};
+								if (!data.configured || data.message) {
+										$passageStatus.text(String(data.message || 'Meilisearch is not available.'));
+										$passageButton.prop('disabled', !data.configured);
+										return;
+								}
+								const count = Number(data.documents || 0);
+								const indexingNote = data.indexing ? ' (Meilisearch is still processing)' : '';
+								const access = String(data.search_access || '');
+								const indexText = data.exists ? `${count} passages in the index${indexingNote}.` : 'The index has not been built yet.';
+								$passageStatus.text(`${indexText} ${searchAccessText[access] || ''}`.trim());
+								$keyButton.toggle(access === 'no_access' || access === 'no_key');
+						}).fail(() => $passageStatus.text('Could not read the index status.'));
+				};
+				$keyButton.on('click', () => {
+						$keyButton.prop('disabled', true);
+						$passageStatus.text('Creating a search-only key…');
+						postPassageIndex({ action: 'geweb_passage_index_create_search_key' }).done((response) => {
+								if (!response?.success) {
+										$passageStatus.text(String(response?.data?.message || 'Could not create the key.'));
+										return;
+								}
+								$passageStatus.text(response.data.search_access === 'ok' ? 'Search key created. Search works.' : 'Search key created.');
+								$keyButton.hide();
+						}).fail((xhr) => {
+								$passageStatus.text(String(xhr?.responseJSON?.data?.message || 'Could not create the key.'));
+						}).always(() => $keyButton.prop('disabled', false));
+				});
+				const runPassageRebuildStep = (phase, cursor, processed) => {
+						postPassageIndex({ action: 'geweb_passage_index_rebuild_step', phase, cursor }).done((response) => {
+								if (!response?.success) {
+										$passageStatus.text(String(response?.data?.message || 'Rebuilding failed.'));
+										$passageButton.prop('disabled', false);
+										return;
+								}
+								const step = response.data;
+								const total = processed + Number(step.processed || 0);
+								if (step.done) {
+										$passageStatus.text(`Rebuilt from ${total} pages and documents. Meilisearch adds the passages in the background.`);
+										$passageButton.prop('disabled', false);
+										globalThis.setTimeout(showPassageIndexStatus, 4000);
+										return;
+								}
+								$passageStatus.text(`Rebuilding… ${total} pages and documents processed.`);
+								runPassageRebuildStep(String(step.phase), String(step.cursor), total);
+						}).fail((xhr) => {
+								$passageStatus.text(String(xhr?.responseJSON?.data?.message || 'Rebuilding failed.'));
+								$passageButton.prop('disabled', false);
+						});
+				};
+				$passageButton.on('click', () => {
+						$passageButton.prop('disabled', true);
+						$passageStatus.text('Rebuilding…');
+						runPassageRebuildStep('start', '', 0);
+				});
+				showPassageIndexStatus();
+		}
 		const activeTab = String($('.nav-tab-wrapper [data-geweb-tab].nav-tab-active').attr('data-geweb-tab') || '');
 		if (['general', 'prompts'].includes(activeTab)) {
 				refreshModelSelectorInBackground();

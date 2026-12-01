@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Geweb\AISearch\{AdminPreloadProgress, ChatMeilisearchService, ConversationManager, FrontendAiAccess, FrontendSearchResultExcerptBuilder, GeminiModelRules, GuestRateLimiter, ReferencedAttachmentResolver, SimpleFileListSupport, SourcePostAccess, SourceReferenceAjaxController, ManagedSourceReferenceResolver, WorkspaceMembershipService, WorkspacePageAccessController, WorkspacePageRequestHelper, XlsxMarkdownExtractor};
+use Geweb\AISearch\{MeilisearchConnection, AdminPreloadProgress, ConversationManager, FrontendAiAccess, FrontendSearchResultExcerptBuilder, GeminiModelRules, GuestRateLimiter, ReferencedAttachmentResolver, SimpleFileListSupport, SourcePostAccess, SourceReferenceAjaxController, ManagedSourceReferenceResolver, WorkspaceMembershipService, WorkspacePageAccessController, WorkspacePageRequestHelper, XlsxMarkdownExtractor};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/security-stubs.php';
@@ -92,10 +92,10 @@ final class AuditHardeningTest extends TestCase {
 
     /** H6: the Meilisearch URL receives bearer keys, so only a plain http(s) URL. */
     public function testMeilisearchUrlMustBePlainHttp(): void {
-        self::assertSame('http://meilisearch:7700', ChatMeilisearchService::validateUrl('http://meilisearch:7700/'));
+        self::assertSame('http://meilisearch:7700', MeilisearchConnection::validateUrl('http://meilisearch:7700/'));
         foreach (['file:///etc/passwd', 'gopher://x', 'http://user:pw@host', 'https://host/?a=1', 'https://host/#f', 'nohost'] as $url) {
             try {
-                ChatMeilisearchService::validateUrl($url);
+                MeilisearchConnection::validateUrl($url);
                 self::fail('Accepted ' . $url);
             } catch (RuntimeException $error) {
                 self::assertStringContainsString('plain http(s)', $error->getMessage());

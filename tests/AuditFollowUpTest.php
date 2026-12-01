@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Geweb\AISearch\{ChatMeilisearchService, ConversationManager, GuestRateLimiter, ImageOcrService, IndexingRenderContext, ManagedSourceReferenceResolver, MarkdownContextReconstructor, SourceReferenceAjaxController};
+use Geweb\AISearch\{MeilisearchConnection, ConversationManager, GuestRateLimiter, ImageOcrService, IndexingRenderContext, ManagedSourceReferenceResolver, MarkdownContextReconstructor, SourceReferenceAjaxController};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/security-stubs.php';
@@ -76,13 +76,13 @@ final class AuditFollowUpTest extends TestCase {
 
     public function testMasterKeyOnlyForPinnedOrInternalHosts(): void {
         foreach (['meilisearch', '127.0.0.1', '10.0.0.5', '192.168.1.20', '[::1]', 'localhost'] as $host) {
-            self::assertTrue(ChatMeilisearchService::isInternalHost($host), $host);
+            self::assertTrue(MeilisearchConnection::isInternalHost($host), $host);
         }
         foreach (['8.8.8.8', 'unresolvable.invalid', ''] as $host) {
-            self::assertFalse(ChatMeilisearchService::isInternalHost($host), $host);
+            self::assertFalse(MeilisearchConnection::isInternalHost($host), $host);
         }
 
-        $service = (new ReflectionClass(ChatMeilisearchService::class))->newInstanceWithoutConstructor();
+        $service = new MeilisearchConnection();
         $request = new ReflectionMethod($service, 'request');
         update_option('meili_search_url', 'https://8.8.8.8:7700');
         try {

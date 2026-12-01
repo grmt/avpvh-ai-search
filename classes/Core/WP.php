@@ -61,6 +61,8 @@ class WP {
         WorkspaceMembershipService::registerHooks();
         (new WorkspacePageVisibility())->registerHooks();
         (new ChatLetterController())->registerHooks();
+        (new PassageIndex())->registerHooks();
+        (new PassageIndexAdminController())->registerHooks();
         AdminSetupChecklist::registerHooks();
 
         add_action('admin_menu', [$this, 'adminMenu']);

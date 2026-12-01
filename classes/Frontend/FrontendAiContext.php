@@ -18,6 +18,7 @@ class FrontendAiContext {
     public const OPTION_STORED_CONTEXT_MESSAGE_LIMIT = 'geweb_aisearch_stored_context_message_limit';
     public const OPTION_STORED_CONTEXT_CHAR_LIMIT = 'geweb_aisearch_stored_context_char_limit';
     private const FRONTEND_AI_QUERY_VAR = 'geweb_ai_query';
+    private const FRONTEND_SEARCH_VAR = 'geweb_ai_search';
     private const DEFAULT_FRONTEND_AI_INTERFACE = 'fullscreen';
     public const DEFAULT_CONVERSATION_TRIM_MESSAGE_LIMIT = 12;
     public const DEFAULT_CONVERSATION_TRIM_CHAR_LIMIT = 12000;
@@ -144,9 +145,18 @@ class FrontendAiContext {
         return isset($_GET['geweb_ai_conversation']) ? self::sanitizeConversationId(wp_unslash($_GET['geweb_ai_conversation'])) : '';
     }
 
+    /** A question for the AI (geweb_ai_query); a plain search (s) is not one. */
+    public static function getRequestedAiQuery(): string {
+        return isset($_GET[self::FRONTEND_AI_QUERY_VAR]) ? sanitize_text_field(wp_unslash($_GET[self::FRONTEND_AI_QUERY_VAR])) : '';
+    }
+
     public static function getRequestedFrontendQuery(): string {
         if (isset($_GET[self::FRONTEND_AI_QUERY_VAR])) {
             return sanitize_text_field(wp_unslash($_GET[self::FRONTEND_AI_QUERY_VAR]));
+        }
+        // The workspace search box (not "s": that turns any page into WordPress's search page).
+        if (isset($_GET[self::FRONTEND_SEARCH_VAR])) {
+            return sanitize_text_field(wp_unslash($_GET[self::FRONTEND_SEARCH_VAR]));
         }
 
         return isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '';

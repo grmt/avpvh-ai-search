@@ -49,15 +49,24 @@ function wp_load_alloptions(): array { return $GLOBALS['avpvh_test_options']; }
 function wp_unschedule_hook(string $hook): void { $GLOBALS['security_removed_hooks'][] = $hook; }
 function delete_metadata(string $type, int $id, string $key, $value = '', bool $all = false): void {}
 function delete_post_meta_by_key(string $key): void {}
-function wp_remote_request(string $url, array $args): array {
+function wp_remote_request(string $url, array $args) {
     $GLOBALS['security_http'][] = ['url' => $url, 'args' => $args, 'key_present' => get_option('geweb_aisearch_encryption_key') !== false];
+    if (!empty($GLOBALS['security_http_responses'])) {
+        return array_shift($GLOBALS['security_http_responses']);
+    }
     return ['response' => ['code' => 200], 'body' => json_encode(['access_token' => 'issued-access-token', 'expires_in' => 3600])];
 }
-function wp_remote_post(string $url, array $args): array { return wp_remote_request($url, $args); }
+function wp_remote_post(string $url, array $args) { return wp_remote_request($url, $args); }
 function wp_remote_retrieve_response_code(array $response): int { return $response['response']['code']; }
 function wp_remote_retrieve_body(array $response): string { return $response['body']; }
 function wp_update_post(array $payload, bool $error = false): int { return $payload['ID']; }
-function is_wp_error($value): bool { return false; }
+if (!class_exists('WP_Error')) {
+    class WP_Error {
+        public function __construct(private string $code = '', private string $message = '') {}
+        public function get_error_message(): string { return $this->message; }
+    }
+}
+function is_wp_error($value): bool { return $value instanceof WP_Error; }
 function get_permalink($post = 0): string { return 'https://example.test/?p=' . (is_int($post) ? $post : $post->ID); }
 function get_the_title($post = 0): string { return 'Page ' . (is_int($post) ? $post : $post->ID); }
 function get_edit_post_link($id = 0, string $context = 'display'): string { return '/edit/' . (int) $id; }
@@ -85,6 +94,8 @@ if (!class_exists('WP_User')) {
 if (!function_exists('get_userdata')) { function get_userdata(int $id) { return $id > 0 ? new WP_User($id, 'User ' . $id) : false; } }
 if (!function_exists('get_locale')) { function get_locale(): string { return $GLOBALS['security_locale'] ?? 'en_US'; } }
 if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return ($GLOBALS['security_the_id'] ?? 0) > 0 || ($GLOBALS['security_queried'] ?? 0) > 0; } }
+if (!function_exists('do_action')) { function do_action(string $hook, ...$args): void { $GLOBALS['security_actions_done'][] = [$hook, $args]; } }
+if (!function_exists('add_action')) { function add_action(string $hook, $callback, int $priority = 10, int $args = 1): void { $GLOBALS['security_actions'][$hook] = $callback; } }
 class WP_REST_Request {
     public function __construct(private array $params = []) {}
     public function get_param(string $name) { return $this->params[$name] ?? null; }

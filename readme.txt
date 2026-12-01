@@ -4,7 +4,7 @@ Tags: search, ai, gemini, artificial intelligence, semantic search
 Requires at least: 7.1
 Tested up to: 7.1
 Requires PHP: 8.4
-Stable tag: 3.0.8
+Stable tag: 3.0.9
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: avpvh-ai-search
@@ -170,6 +170,12 @@ Available filters:
 * `geweb_aisearch_ai_textarea_placeholder` - AI question textarea placeholder
 
 == Changelog ==
+
+= 3.0.9 =
+* Added: the search box searches passages in the pages and documents through Meilisearch, with the matching words marked and a link to the place in the page or PDF. Members only see passages from their own workspaces and public pages.
+* Added: a "Search index" box on the Files tab to rebuild the passage index, check the search access and create a search-only key.
+* Changed: searching from the workspace shows the results directly instead of sending the term as a question to the AI.
+* Changed: tested up to WordPress 7.1.
 
 = 3.0.8 =
 * Added: write a letter from selected chats ("Write a letter" in the chat list). The AI writes it from the chats and the document passages behind their answers, cites them as [n], and publishes it as a page in the chosen group's workspace with the passages as references.

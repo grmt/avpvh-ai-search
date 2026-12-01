@@ -443,4 +443,37 @@ final class PassageSearchTest extends TestCase {
         self::assertSame('Tekst direct onder de kop.', $passages[1]['content']);
         self::assertSame([], PassageChunker::split("---\ntitle: x\n---\n"));
     }
+
+    public function testLongTextIsSplitIntoPassagesOfLimitedSize(): void {
+        $paragraph = static fn(int $words, string $word): string => trim(str_repeat($word . ' ', $words));
+        // Two paragraphs that together pass the maximum are kept apart.
+        $passages = PassageChunker::split($paragraph(350, 'een') . "\n\n" . $paragraph(350, 'twee'));
+        self::assertCount(2, $passages);
+        // Small paragraphs are joined until a passage reaches its target size.
+        $passages = PassageChunker::split(implode("\n\n", array_fill(0, 5, $paragraph(200, 'drie'))));
+        self::assertCount(3, $passages);
+        self::assertSame(400, str_word_count($passages[0]['content']));
+    }
+
+    public function testSearchStopsAtTheLimit(): void {
+        $GLOBALS['security_post_meta'][10] = ['workspace_id' => ''];
+        $hit = ['title' => 'Vonnis', 'url' => 'https://example.test/vonnis/', 'source_type' => 'post', 'post_ids' => [10], '_formatted' => ['content' => 'rente']];
+        $this->meili->responses['#/search$#'] = ['hits' => [$hit, $hit, $hit]];
+        self::assertCount(2, $this->index()->search('rente', 2));
+    }
+
+    public function testAdminEndpointsAreRegistered(): void {
+        $GLOBALS['security_actions'] = [];
+        (new PassageIndexAdminController())->registerHooks();
+        foreach (['status', 'rebuild_step', 'create_search_key'] as $action) {
+            self::assertArrayHasKey('wp_ajax_geweb_passage_index_' . $action, $GLOBALS['security_actions']);
+        }
+    }
+
+    public function testConnectionReportsNetworkErrors(): void {
+        $GLOBALS['avpvh_test_options'] += ['meili_search_key' => 'search-key'];
+        $GLOBALS['security_http_responses'] = [new WP_Error('http_request_failed', 'Could not resolve host')];
+        $this->expectExceptionMessage('Could not resolve host');
+        (new MeilisearchConnection())->request('POST', '/indexes/x/search', [], false);
+    }
 }

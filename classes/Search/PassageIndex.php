@@ -20,12 +20,10 @@ class PassageIndex {
     private const SETTINGS_VERSION = '1';
     private const PUBLIC_SCOPE = 'public';
     private const REBUILD_BATCH = 25;
-    private const MARK_START = "\u{E000}";
-    private const MARK_END = "\u{E001}";
     /** Search modes: similar words (typos and word beginnings), whole words, or the exact phrase. */
-    public const MODE_SIMILAR = '';
-    public const MODE_WORDS = 'word';
-    public const MODE_PHRASE = 'phrase';
+    public const MODE_SIMILAR = PassageResult::MODE_SIMILAR;
+    public const MODE_WORDS = PassageResult::MODE_WORDS;
+    public const MODE_PHRASE = PassageResult::MODE_PHRASE;
 
     private MeilisearchConnection $connection;
     private WorkspaceMembershipService $memberships;
@@ -197,14 +195,14 @@ class PassageIndex {
             return null;
         }
         $body = [
-            'q' => self::meilisearchQuery($query, $mode),
+            'q' => PassageResult::meilisearchQuery($query, $mode),
             'limit' => $limit * 3,
             'attributesToRetrieve' => ['title', 'url', 'heading_path', 'source_type', 'post_ids'],
             'attributesToCrop' => ['content'],
             'cropLength' => 40,
             'attributesToHighlight' => ['content', 'heading_path'],
-            'highlightPreTag' => self::MARK_START,
-            'highlightPostTag' => self::MARK_END,
+            'highlightPreTag' => PassageResult::MARK_START,
+            'highlightPostTag' => PassageResult::MARK_END,
         ];
         if (!current_user_can('manage_options')) {
             $scopes = array_merge([self::PUBLIC_SCOPE], $this->memberships->getUserWorkspaceIds(get_current_user_id()));
@@ -221,7 +219,7 @@ class PassageIndex {
         $results = [];
         foreach ((array) ($response['hits'] ?? []) as $hit) {
             if (is_array($hit) && self::currentUserCanReadHit($hit)) {
-                $results[] = self::formatHit($hit, $query, $mode);
+                $results[] = PassageResult::fromHit($hit, $query, $mode);
             }
             if (count($results) >= $limit) {
                 break;
@@ -281,46 +279,6 @@ class PassageIndex {
             }
         }
         return false;
-    }
-
-    /**
-     * Whole words and phrases are quoted: Meilisearch then matches those words
-     * exactly, without typos or longer words that start with them.
-     */
-    public static function meilisearchQuery(string $query, string $mode): string {
-        if ($mode === self::MODE_PHRASE) {
-            return '"' . $query . '"';
-        }
-        if ($mode === self::MODE_WORDS) {
-            $words = preg_split('/\s+/u', $query, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-            return implode(' ', array_map(static fn(string $word): string => '"' . $word . '"', $words));
-        }
-        return $query;
-    }
-
-    /**
-     * @param array<string,mixed> $hit
-     * @return array{title:string,url:string,heading_path:string,heading_html:string,snippet_html:string,source_type:string}
-     */
-    private static function formatHit(array $hit, string $query, string $mode): array {
-        $sourceType = (string) ($hit['source_type'] ?? '');
-        $url = (string) ($hit['url'] ?? '');
-        $headingPath = (string) ($hit['heading_path'] ?? '');
-        return [
-            'title' => (string) ($hit['title'] ?? ''),
-            'url' => $sourceType === 'post'
-                ? add_query_arg(array_filter(['geweb_ai_find' => rawurlencode($query), 'geweb_ai_find_mode' => $mode]), $url)
-                : ChatLetterComposer::passageUrl(['title' => '', 'url' => $url, 'text' => $query]),
-            'heading_path' => $headingPath,
-            'heading_html' => self::markedHtml((string) ($hit['_formatted']['heading_path'] ?? $headingPath)),
-            'snippet_html' => self::markedHtml((string) ($hit['_formatted']['content'] ?? '')),
-            'source_type' => $sourceType,
-        ];
-    }
-
-    /** Escaped text with the matched words in <mark>. */
-    private static function markedHtml(string $text): string {
-        return str_replace([self::MARK_START, self::MARK_END], ['<mark>', '</mark>'], esc_html(wp_strip_all_tags($text)));
     }
 
     private static function isPublic(\WP_Post $post): bool {

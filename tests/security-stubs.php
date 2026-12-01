@@ -67,6 +67,16 @@ if (!class_exists('WP_Error')) {
     }
 }
 function is_wp_error($value): bool { return $value instanceof WP_Error; }
+if (!function_exists('esc_attr__')) { function esc_attr__(string $text, string $domain = 'default'): string { return htmlspecialchars($text, ENT_QUOTES); } }
+if (!function_exists('selected')) {
+    function selected($selected, $current = true, bool $display = true): string {
+        $result = (string) $selected === (string) $current ? " selected='selected'" : '';
+        if ($display) {
+            echo $result;
+        }
+        return $result;
+    }
+}
 function get_permalink($post = 0): string { return 'https://example.test/?p=' . (is_int($post) ? $post : $post->ID); }
 function get_the_title($post = 0): string { return 'Page ' . (is_int($post) ? $post : $post->ID); }
 function get_edit_post_link($id = 0, string $context = 'display'): string { return '/edit/' . (int) $id; }

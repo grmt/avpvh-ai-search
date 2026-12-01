@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Geweb\AISearch\{ChatArchiveRepository, ChatMeilisearchService, FrontendAiContext, FrontendAiWorkspaceController, MeilisearchException, MarkdownCacheStore, MeilisearchConnection, PassageChunker, PassageIndex, PassageIndexAdminController, ReferencedDocumentMarkdownCacheStore};
+use Geweb\AISearch\{ChatArchiveRepository, PassageResult, ChatMeilisearchService, FrontendAiContext, FrontendAiWorkspaceController, MeilisearchException, MarkdownCacheStore, MeilisearchConnection, PassageChunker, PassageIndex, PassageIndexAdminController, ReferencedDocumentMarkdownCacheStore};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/security-stubs.php';
@@ -484,9 +484,9 @@ final class PassageSearchTest extends TestCase {
     }
 
     public function testWholeWordsAndPhrasesAreQuotedForMeilisearch(): void {
-        self::assertSame('wettelijke rente', PassageIndex::meilisearchQuery('wettelijke rente', PassageIndex::MODE_SIMILAR));
-        self::assertSame('"wettelijke" "rente"', PassageIndex::meilisearchQuery('wettelijke rente', PassageIndex::MODE_WORDS));
-        self::assertSame('"wettelijke rente"', PassageIndex::meilisearchQuery('wettelijke rente', PassageIndex::MODE_PHRASE));
+        self::assertSame('wettelijke rente', PassageResult::meilisearchQuery('wettelijke rente', PassageIndex::MODE_SIMILAR));
+        self::assertSame('"wettelijke" "rente"', PassageResult::meilisearchQuery('wettelijke rente', PassageIndex::MODE_WORDS));
+        self::assertSame('"wettelijke rente"', PassageResult::meilisearchQuery('wettelijke rente', PassageIndex::MODE_PHRASE));
 
         $GLOBALS['security_caps'][1]['manage_options'] = true;
         $GLOBALS['security_post_meta'][10] = ['workspace_id' => ''];
@@ -496,6 +496,19 @@ final class PassageSearchTest extends TestCase {
         $results = $this->index()->search('wettelijke "rente"', 20, PassageIndex::MODE_PHRASE);
         self::assertSame('"wettelijke rente"', $this->meili->callsTo('#/search$#')[0][2]['q'], 'quotes typed by the user cannot break the phrase');
         self::assertSame('https://example.test/vonnis/?geweb_ai_find=wettelijke%20rente&geweb_ai_find_mode=phrase', $results[0]['url']);
+    }
+
+    public function testSearchModeMenuShowsTheChosenMode(): void {
+        $_GET = ['geweb_ai_search_mode' => 'phrase'];
+        $controller = (new ReflectionClass(FrontendAiWorkspaceController::class))->newInstanceWithoutConstructor();
+        ob_start();
+        (new ReflectionMethod($controller, 'renderSearchModeSelect'))->invoke($controller);
+        $html = (string) ob_get_clean();
+        $_GET = [];
+        self::assertStringContainsString('name="geweb_ai_search_mode"', $html);
+        self::assertSame(3, substr_count($html, '<option '));
+        self::assertMatchesRegularExpression('/value="phrase" selected=\'selected\'>Exact phrase</', $html);
+        self::assertStringNotContainsString("value=\"\" selected", $html);
     }
 
     public function testSearchModeIsReadFromTheRequest(): void {

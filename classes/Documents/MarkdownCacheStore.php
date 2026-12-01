@@ -77,6 +77,7 @@ class MarkdownCacheStore {
             ],
             ['%s', '%d', '%s', '%s', '%d']
         );
+        do_action('geweb_aisearch_post_markdown_saved', $postId);
     }
 
     public function getMarkdown(int $postId): string {
@@ -132,6 +133,36 @@ class MarkdownCacheStore {
             ],
             ['%s', '%d']
         );
+        do_action('geweb_aisearch_post_markdown_deleted', $postId);
+    }
+
+    /** The newest Markdown of a post, whichever group's indexing wrote it. */
+    public static function findLatestMarkdown(int $postId): string {
+        self::init();
+        global $wpdb;
+        $markdown = $wpdb->get_var($wpdb->prepare(
+            'SELECT markdown FROM %i WHERE post_id = %d ORDER BY updated_at DESC LIMIT 1',
+            self::$table,
+            $postId
+        ));
+        return is_string($markdown) ? $markdown : '';
+    }
+
+    /**
+     * Post ids with Markdown, in id order, for rebuilding the search index.
+     *
+     * @return array<int,int>
+     */
+    public static function listPostIds(int $afterId, int $limit): array {
+        self::init();
+        global $wpdb;
+        $ids = $wpdb->get_col($wpdb->prepare(
+            'SELECT DISTINCT post_id FROM %i WHERE post_id > %d ORDER BY post_id ASC LIMIT %d',
+            self::$table,
+            $afterId,
+            $limit
+        ));
+        return array_map('intval', is_array($ids) ? $ids : []);
     }
 
     public static function deleteAllMarkdown(): void {

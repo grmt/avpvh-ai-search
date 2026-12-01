@@ -79,6 +79,7 @@ class ReferencedDocumentMarkdownCacheStore {
             ],
             ['%s', '%s', '%s', '%s', '%s', '%d']
         );
+        do_action('geweb_aisearch_document_markdown_saved', $fileHash);
     }
 
     public function getMarkdown(string $fileHash): string {
@@ -137,5 +138,39 @@ class ReferencedDocumentMarkdownCacheStore {
             ],
             ['%s', '%s']
         );
+        do_action('geweb_aisearch_document_markdown_deleted', $fileHash);
+    }
+
+    /**
+     * The newest Markdown of a document, whichever group's indexing wrote it.
+     *
+     * @return array{display_name:string,markdown:string}|null
+     */
+    public static function findLatest(string $fileHash): ?array {
+        self::init();
+        global $wpdb;
+        $row = $wpdb->get_row($wpdb->prepare(
+            'SELECT display_name, markdown FROM %i WHERE file_hash = %s ORDER BY updated_at DESC LIMIT 1',
+            self::$table,
+            $fileHash
+        ), ARRAY_A);
+        return is_array($row) ? ['display_name' => (string) $row['display_name'], 'markdown' => (string) $row['markdown']] : null;
+    }
+
+    /**
+     * Document hashes with Markdown, in order, for rebuilding the search index.
+     *
+     * @return array<int,string>
+     */
+    public static function listFileHashes(string $afterHash, int $limit): array {
+        self::init();
+        global $wpdb;
+        $hashes = $wpdb->get_col($wpdb->prepare(
+            'SELECT DISTINCT file_hash FROM %i WHERE file_hash > %s ORDER BY file_hash ASC LIMIT %d',
+            self::$table,
+            $afterHash,
+            $limit
+        ));
+        return array_map('strval', is_array($hashes) ? $hashes : []);
     }
 }

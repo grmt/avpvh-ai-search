@@ -1,0 +1,231 @@
+<?php
+declare(strict_types=1);
+
+use Geweb\AISearch\{MarkdownCacheStore, MeilisearchConnection, PassageChunker, PassageIndex, PassageIndexAdminController, ReferencedDocumentMarkdownCacheStore};
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/security-stubs.php';
+require_once __DIR__ . '/scripted-wpdb.php';
+
+if (!function_exists('wp_kses')) { function wp_kses(string $content, array $allowed): string { return strip_tags($content, array_keys($allowed)); } }
+
+/** Records requests and answers from a script instead of calling Meilisearch. */
+final class FakeMeilisearchConnection extends MeilisearchConnection {
+    /** @var array<int,array{0:string,1:string,2:mixed,3:bool}> */
+    public array $calls = [];
+    /** @var array<string,array<string,mixed>|null> pattern on "METHOD /path" => response */
+    public array $responses = [];
+    public ?Throwable $failure = null;
+
+    public function request(string $method, string $path, $payload, bool $admin, bool $allowNotFound = false): ?array {
+        $this->calls[] = [$method, $path, $payload, $admin];
+        if ($this->failure !== null) {
+            throw $this->failure;
+        }
+        foreach ($this->responses as $pattern => $response) {
+            if (preg_match($pattern, $method . ' ' . $path) === 1) {
+                return $response;
+            }
+        }
+        return ['taskUid' => 1];
+    }
+
+    public function waitForTask(int $taskUid): void {}
+
+    /** @return array<int,array{0:string,1:string,2:mixed,3:bool}> */
+    public function callsTo(string $pattern): array {
+        return array_values(array_filter($this->calls, static fn(array $call): bool => preg_match($pattern, $call[0] . ' ' . $call[1]) === 1));
+    }
+}
+
+/**
+ * The passage search index: splitting, indexing, access-checked search, the
+ * rebuild steps and the admin endpoints.
+ */
+final class PassageSearchTest extends TestCase {
+    private FakeMeilisearchConnection $meili;
+    private wpdb $db;
+
+    protected function setUp(): void {
+        $GLOBALS['security_user'] = 1;
+        $GLOBALS['security_caps'] = [1 => ['read_post' => true]];
+        $GLOBALS['security_posts'] = [];
+        $GLOBALS['security_post_meta'] = [];
+        $GLOBALS['security_user_meta'] = [1 => ['geweb_ai_workspace_memberships' => [['workspace_id' => 'board', 'role' => 'member']]]];
+        $GLOBALS['security_hidden_types'] = [];
+        $GLOBALS['avpvh_test_options'] = ['meili_search_url' => 'http://meilisearch:7700'];
+        $this->db = new wpdb();
+        $this->db->script = [
+            ['/^SHOW TABLES LIKE /', static fn(string $q): string => str_replace('\\', '', (string) preg_replace("/^SHOW TABLES LIKE '([^']+)'.*/s", '$1', $q))],
+            ["/^SELECT markdown FROM `wp_geweb_ai_markdown_cache` WHERE post_id = 10 /", "# Vonnis\n\n## Rente\n\nDe wettelijke rente loopt vanaf 1 maart."],
+            ["/^SELECT display_name, markdown FROM `wp_geweb_ai_document_markdown_cache` WHERE file_hash = 'abc123'/", ['display_name' => 'verzoek.pdf', 'markdown' => "De rente is 8%."]],
+            ["/^SELECT DISTINCT post_id FROM .* WHERE post_id > 0 /", [10]],
+            ["/^SELECT DISTINCT post_id FROM .* WHERE post_id > 10 /", []],
+            ["/^SELECT DISTINCT file_hash FROM .* WHERE file_hash > '' /", ['abc123']],
+            ["/^SELECT DISTINCT file_hash FROM .* WHERE file_hash > 'abc123' /", []],
+        ];
+        $GLOBALS['wpdb'] = $this->db;
+        $this->meili = new FakeMeilisearchConnection();
+        $page = new WP_Post();
+        $page->ID = 10;
+        $GLOBALS['security_posts'][10] = $page;
+    }
+
+    protected function tearDown(): void {
+        $GLOBALS['wpdb'] = new AvpvhTestWpdb();
+        $_POST = [];
+    }
+
+    private function index(?callable $findDocument = null): PassageIndex {
+        return new PassageIndex($this->meili, null, $findDocument ?? static fn(string $hash): ?array => null);
+    }
+
+    public function testMarkdownIsSplitIntoSectionPassages(): void {
+        $long = str_repeat('De wettelijke rente loopt door. ', 130);
+        $passages = PassageChunker::split("---\ntitle: x\n---\n# Vonnis\n\nInleiding.\n\n## Rente\n\n{$long}\n\n## Kosten\nBegroot op nihil.");
+
+        self::assertSame(['heading_path' => 'Vonnis', 'content' => 'Inleiding.'], $passages[0]);
+        self::assertSame('Vonnis › Rente', $passages[1]['heading_path']);
+        self::assertSame(400, str_word_count($passages[1]['content'], 0, '.'));
+        self::assertSame('Vonnis › Kosten', end($passages)['heading_path']);
+        self::assertSame('Begroot op nihil.', end($passages)['content']);
+        self::assertStringNotContainsString('title: x', implode(' ', array_column($passages, 'content')));
+    }
+
+    public function testPublicPageIsIndexedWithItsWorkspace(): void {
+        $GLOBALS['security_post_meta'][10] = ['workspace_id' => 'board'];
+        $this->index()->indexPost(10);
+
+        $delete = $this->meili->callsTo('#^POST /indexes/avpvh_passages/documents/delete$#');
+        self::assertSame('source_key = "post-10"', $delete[0][2]['filter']);
+        $added = $this->meili->callsTo('#documents\?primaryKey=id$#')[0][2];
+        self::assertSame('post-10-0', $added[0]['id']);
+        self::assertSame('Vonnis › Rente', $added[0]['heading_path']);
+        self::assertSame(['board'], $added[0]['workspace_ids']);
+        self::assertSame([10], $added[0]['post_ids']);
+        self::assertTrue($this->meili->callsTo('#^POST /indexes/avpvh_passages/documents#')[0][3], 'indexing uses the admin key');
+        self::assertCount(1, $this->meili->callsTo('#^PATCH /indexes/avpvh_passages/settings$#'));
+    }
+
+    public function testPrivateOrProtectedPagesAreRemovedNotIndexed(): void {
+        $GLOBALS['security_posts'][10]->post_password = 'secret';
+        $this->index()->indexPost(10);
+        self::assertCount(1, $this->meili->callsTo('#/documents/delete$#'));
+        self::assertSame([], $this->meili->callsTo('#primaryKey=id$#'));
+    }
+
+    public function testDocumentsFollowTheirPagesAndChatArchiveStaysOut(): void {
+        $GLOBALS['security_post_meta'][10] = ['workspace_id' => ''];
+        $item = ['file_hash' => 'abc123', 'file_url' => 'https://example.test/wp-content/uploads/verzoek.pdf', 'nice_name' => 'Verzoek', 'posts' => [['id' => 10], ['id' => 99]]];
+        $this->index(static fn(string $hash): ?array => $hash === 'abc123' ? $item : null)->indexDocument('abc123');
+
+        $added = $this->meili->callsTo('#primaryKey=id$#')[0][2];
+        self::assertSame('file-abc123-0', $added[0]['id']);
+        self::assertSame('Verzoek', $added[0]['title']);
+        self::assertSame([10], $added[0]['post_ids']);
+        self::assertSame(['public'], $added[0]['workspace_ids']);
+
+        $this->meili->calls = [];
+        $this->index(static fn(string $hash): ?array => $item + ['managed_by_chat_library' => true])->indexDocument('abc123');
+        self::assertSame([], $this->meili->callsTo('#primaryKey=id$#'));
+        self::assertCount(1, $this->meili->callsTo('#/documents/delete$#'));
+    }
+
+    public function testSearchFiltersOnWorkspacesAndChecksEveryHit(): void {
+        $GLOBALS['security_post_meta'][10] = ['workspace_id' => ''];
+        $hidden = new WP_Post();
+        $hidden->ID = 11;
+        $hidden->post_status = 'draft';
+        $GLOBALS['security_posts'][11] = $hidden;
+        $this->meili->responses['#^POST /indexes/avpvh_passages/search$#'] = ['hits' => [
+            ['title' => 'Vonnis', 'url' => 'https://example.test/vonnis/', 'heading_path' => 'Vonnis › Rente', 'source_type' => 'post', 'post_ids' => [10],
+                '_formatted' => ['content' => "De wettelijke \u{E000}rente\u{E001} <b>loopt</b> & meer"]],
+            ['title' => 'Concept', 'url' => 'https://example.test/concept/', 'source_type' => 'post', 'post_ids' => [11], '_formatted' => ['content' => 'x']],
+            ['title' => 'Verzoek', 'url' => 'https://example.test/wp-content/uploads/verzoek.pdf', 'source_type' => 'file', 'post_ids' => [],
+                '_formatted' => ['content' => "De \u{E000}rente\u{E001} is 8%"]],
+        ]];
+
+        $results = $this->index()->search('rente');
+
+        $request = $this->meili->callsTo('#/search$#')[0];
+        self::assertFalse($request[3], 'searching uses the search key');
+        self::assertSame('workspace_ids IN ["public","board"]', $request[2]['filter']);
+        self::assertCount(2, $results);
+        self::assertSame('De wettelijke <mark>rente</mark> loopt &amp; meer', $results[0]['snippet_html']);
+        self::assertStringContainsString('geweb_ai_match=rente', $results[0]['url']);
+        self::assertSame('https://example.test/wp-content/uploads/verzoek.pdf#search=De%20rente%20is%208%25', $results[1]['url']);
+
+        $GLOBALS['security_caps'][1]['manage_options'] = true;
+        $this->index()->search('rente');
+        self::assertArrayNotHasKey('filter', $this->meili->callsTo('#/search$#')[1][2]);
+    }
+
+    public function testSearchFallsBackWhenMeilisearchIsUnavailable(): void {
+        $this->meili->failure = new RuntimeException('HTTP 403');
+        self::assertNull($this->index()->search('rente'));
+        unset($GLOBALS['avpvh_test_options']['meili_search_url']);
+        self::assertNull($this->index()->search('rente'));
+        self::assertNull($this->index()->search('  '));
+    }
+
+    public function testRebuildRunsInSteps(): void {
+        $this->meili->responses['#^DELETE /indexes/avpvh_passages$#'] = ['taskUid' => 7];
+        $index = $this->index(static fn(string $hash): ?array => null);
+
+        self::assertSame(['phase' => 'posts', 'cursor' => '0', 'done' => false, 'processed' => 0], $index->rebuildStep('start', ''));
+        self::assertSame(['phase' => 'posts', 'cursor' => '10', 'done' => false, 'processed' => 1], $index->rebuildStep('posts', '0'));
+        self::assertSame(['phase' => 'files', 'cursor' => '', 'done' => false, 'processed' => 0], $index->rebuildStep('posts', '10'));
+        self::assertSame(['phase' => 'files', 'cursor' => 'abc123', 'done' => false, 'processed' => 1], $index->rebuildStep('files', ''));
+        self::assertTrue($index->rebuildStep('files', 'abc123')['done']);
+        self::assertCount(1, $this->meili->callsTo('#^DELETE /indexes/avpvh_passages$#'));
+    }
+
+    public function testIndexStats(): void {
+        $this->meili->responses['#/stats$#'] = ['numberOfDocuments' => 42, 'isIndexing' => true];
+        self::assertSame(['documents' => 42, 'indexing' => true], $this->index()->stats());
+        $this->meili->responses['#/stats$#'] = null;
+        self::assertNull($this->index()->stats());
+    }
+
+    public function testCachesAnnounceChangesAndListTheirContent(): void {
+        $GLOBALS['security_actions_done'] = [];
+        (new MarkdownCacheStore())->saveMarkdown(10, '# x');
+        (new MarkdownCacheStore())->deleteMarkdown(10);
+        (new ReferencedDocumentMarkdownCacheStore())->saveMarkdown('abc123', 'verzoek.pdf', 'y');
+        (new ReferencedDocumentMarkdownCacheStore())->deleteMarkdown('abc123');
+        self::assertSame(
+            ['geweb_aisearch_post_markdown_saved', 'geweb_aisearch_post_markdown_deleted', 'geweb_aisearch_document_markdown_saved', 'geweb_aisearch_document_markdown_deleted'],
+            array_column($GLOBALS['security_actions_done'], 0)
+        );
+        self::assertSame([10], MarkdownCacheStore::listPostIds(0, 25));
+        self::assertSame(['abc123'], ReferencedDocumentMarkdownCacheStore::listFileHashes('', 25));
+        self::assertNull(ReferencedDocumentMarkdownCacheStore::findLatest('unknown'));
+    }
+
+    private function callJson(callable $call): array {
+        try {
+            $call();
+        } catch (RuntimeException $done) {
+            return ['status' => $done->getCode(), 'success' => $done->getMessage() === 'JSON success', 'data' => $done->getMessage() === 'JSON success' ? $GLOBALS['security_json'] : $GLOBALS['security_json_error']];
+        }
+        self::fail('Expected a JSON response.');
+    }
+
+    public function testAdminEndpointsNeedAdministrators(): void {
+        $controller = new PassageIndexAdminController(fn(): PassageIndex => $this->index());
+        self::assertSame(403, $this->callJson([$controller, 'ajaxStatus'])['status']);
+
+        $GLOBALS['security_caps'][1]['manage_options'] = true;
+        $this->meili->responses['#/stats$#'] = ['numberOfDocuments' => 3, 'isIndexing' => false];
+        $status = $this->callJson([$controller, 'ajaxStatus']);
+        self::assertSame(['configured' => true, 'exists' => true, 'documents' => 3, 'indexing' => false], $status['data']);
+
+        $_POST = ['phase' => 'posts', 'cursor' => '10'];
+        self::assertSame('files', $this->callJson([$controller, 'ajaxRebuildStep'])['data']['phase']);
+        $_POST = ['phase' => 'bogus'];
+        self::assertSame(400, $this->callJson([$controller, 'ajaxRebuildStep'])['status']);
+
+        unset($GLOBALS['avpvh_test_options']['meili_search_url']);
+        self::assertFalse($this->callJson([$controller, 'ajaxStatus'])['data']['configured']);
+    }
+}

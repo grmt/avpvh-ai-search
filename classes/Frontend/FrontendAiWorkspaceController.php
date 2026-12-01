@@ -182,7 +182,7 @@ class FrontendAiWorkspaceController {
             'share_workspaces' => (new ConversationSharing())->getShareableWorkspaces(),
             'is_frontend_ai_page' => FrontendAiContext::isFrontendAiPageRequest($this->shortcodePageViewActive),
             'frontend_ai_conversation_id' => FrontendAiContext::getRequestedFrontendConversationId(),
-            'frontend_ai_initial_query' => FrontendAiContext::getRequestedFrontendQuery(),
+            'frontend_ai_initial_query' => FrontendAiContext::getRequestedAiQuery(),
             'conversation_trim_message_limit' => FrontendAiContext::getConversationTrimMessageLimit(),
             'conversation_trim_char_limit' => FrontendAiContext::getConversationTrimCharLimit(),
             'local_conversation_archive_limit' => FrontendAiContext::getLocalConversationArchiveLimit(),
@@ -322,6 +322,7 @@ class FrontendAiWorkspaceController {
         $this->renderOverrides = [
             'title' => sanitize_text_field((string) $atts['title']),
             'search_results_initial_height' => $initialHeight,
+            'search_results_hidden' => $searchResults === 'hide',
             'show_manage_link' => $manageLink !== 'hide',
         ];
 
@@ -637,6 +638,10 @@ class FrontendAiWorkspaceController {
         $initialHeight = isset($this->renderOverrides['search_results_initial_height'])
             ? (int) $this->renderOverrides['search_results_initial_height']
             : ($query !== '' ? 70 : 0);
+        // A search opens the results, unless the shortcode hides them.
+        if ($query !== '' && empty($this->renderOverrides['search_results_hidden'])) {
+            $initialHeight = max($initialHeight, 70);
+        }
         $initialHeight = max(0, min(100, $initialHeight));
         $isCollapsed = $initialHeight <= 0;
         ?>
@@ -675,7 +680,10 @@ class FrontendAiWorkspaceController {
                 </div>
             </div>
             <div class="geweb-ai-search-results-content">
-                <?php if ($query !== ''): ?>
+                <?php $passages = $query !== '' ? (new PassageIndex())->search($query) : null; ?>
+                <?php if (!empty($passages)): ?>
+                    <?php $this->renderPassageResults($passages); ?>
+                <?php elseif ($query !== ''): ?>
                     <?php
                     $postTypes = get_option('geweb_aisearch_post_types', ['post']);
                     if (!is_array($postTypes) || empty($postTypes)) {
@@ -707,6 +715,31 @@ class FrontendAiWorkspaceController {
                 <?php endif; ?>
             </div>
         </section>
+        <?php
+    }
+
+    /**
+     * Passages from the search index: document or page, the section, and the
+     * matching words marked.
+     *
+     * @param array<int,array{title:string,url:string,heading_path:string,snippet_html:string,source_type:string}> $passages
+     */
+    private function renderPassageResults(array $passages): void {
+        ?>
+        <ul class="geweb-ai-search-results-list geweb-ai-passage-results">
+            <?php foreach ($passages as $passage): ?>
+                <li class="geweb-ai-search-result-item geweb-ai-passage-result">
+                    <a href="<?php echo esc_url($passage['url']); ?>" class="geweb-ai-search-result-link"<?php echo $passage['source_type'] === 'file' ? ' target="_blank" rel="noopener"' : ''; ?>>
+                        <span aria-hidden="true"><?php echo $passage['source_type'] === 'file' ? '📄' : '📃'; ?></span>
+                        <?php echo esc_html($passage['title']); ?>
+                    </a>
+                    <?php if ($passage['heading_path'] !== ''): ?>
+                        <div class="geweb-ai-passage-heading"><?php echo esc_html($passage['heading_path']); ?></div>
+                    <?php endif; ?>
+                    <div class="geweb-ai-search-result-excerpt"><?php echo wp_kses($passage['snippet_html'], ['mark' => []]); ?></div>
+                </li>
+            <?php endforeach; ?>
+        </ul>
         <?php
     }
 

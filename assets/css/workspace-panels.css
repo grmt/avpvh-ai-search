@@ -1575,3 +1575,13 @@
     box-sizing: border-box;
     font-size: 13px;
 }
+.geweb-ai-passage-heading {
+    font-size: 11px;
+    color: #646970;
+    margin: 2px 0 4px;
+}
+.geweb-ai-passage-result mark {
+    background: #fcf0a8;
+    color: inherit;
+    padding: 0 1px;
+}

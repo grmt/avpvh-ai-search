@@ -85,6 +85,7 @@ if (!class_exists('WP_User')) {
 if (!function_exists('get_userdata')) { function get_userdata(int $id) { return $id > 0 ? new WP_User($id, 'User ' . $id) : false; } }
 if (!function_exists('get_locale')) { function get_locale(): string { return $GLOBALS['security_locale'] ?? 'en_US'; } }
 if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return ($GLOBALS['security_the_id'] ?? 0) > 0 || ($GLOBALS['security_queried'] ?? 0) > 0; } }
+if (!function_exists('do_action')) { function do_action(string $hook, ...$args): void { $GLOBALS['security_actions_done'][] = [$hook, $args]; } }
 class WP_REST_Request {
     public function __construct(private array $params = []) {}
     public function get_param(string $name) { return $this->params[$name] ?? null; }

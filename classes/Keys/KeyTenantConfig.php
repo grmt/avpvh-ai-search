@@ -28,7 +28,11 @@ class KeyTenantConfig {
             return new self([], false);
         }
         try {
-            $data = (static function (string $file) { return require $file; })($path);
+            $data = (static function (string $file) {
+                // This fixed, server-owned file returns data on every load.
+                // require_once returns true on subsequent reads instead of the array.
+                return require $file; // NOSONAR -- repeated configuration reads need the returned value.
+            })($path);
             return new self(is_array($data) ? $data : []);
         } catch (\Throwable $error) {
             return new self();

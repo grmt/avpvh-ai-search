@@ -162,4 +162,20 @@ final class LdapSharedKeysTest extends TestCase {
         self::assertNull($this->fixture->directory()->groupsOf('uid=alice,dc=example'));
     }
 
+    public function testRepeatedConfigurationLoadsReturnAndValidateTheCurrentArray(): void {
+        $path = ABSPATH . 'wp-content/avpvh-ai-tenants.php';
+        $fixture = $this->fixture->config();
+        $data = ['site_tenant' => 'root', 'tenants' => $fixture->get('tenants'), 'directory' => $fixture->get('directory')];
+        try {
+            file_put_contents($path, '<?php return ' . var_export($data, true) . ';');
+            self::assertSame('root', KeyTenantConfig::current()->get('site_tenant'));
+            self::assertSame('root', KeyTenantConfig::current()->get('site_tenant'));
+            $data['site_tenant'] = 'branch';
+            file_put_contents($path, '<?php return ' . var_export($data, true) . ';');
+            self::assertSame('branch', KeyTenantConfig::current()->get('site_tenant'));
+        } finally {
+            unlink($path);
+        }
+    }
+
 }

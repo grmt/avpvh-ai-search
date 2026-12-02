@@ -328,11 +328,8 @@ class GeminiHttpClient {
             if ($execResult === false) {
                 $errorMessage = $curlError !== '' ? $curlError : 'Unknown cURL streaming error';
                 $timedOut = $this->isTimeoutException(new \Exception($errorMessage));
-                $hasUsableAggregate = !empty($aggregate)
-                    && (
-                        trim($streamAnswer) !== ''
-                        || ($httpCode >= 200 && $httpCode < 300)
-                    );
+                $hasUsableAggregate = $httpCode >= 200 && $httpCode < 300
+                    && GeminiStreamingResponseAccumulator::hasCompletedAnswer($aggregate);
 
                 if ($timedOut && $hasUsableAggregate) {
                     $responseBytes = strlen($rawBuffer);

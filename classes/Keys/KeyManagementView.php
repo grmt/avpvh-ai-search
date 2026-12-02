@@ -86,7 +86,7 @@ class KeyManagementView {
             <?php $user = get_userdata($request['user_id']); ?>
             <div class="geweb-ai-keys-request">
                 <p>
-                    <strong><?php echo esc_html($user ? $user->display_name : '#' . $request['user_id']); ?></strong>
+                    <strong><?php echo esc_html($user ? $user->display_name : ($request['subject'] ?? '#' . $request['user_id'])); ?></strong>
                     — <?php echo esc_html($this->directory->label($request['node'])); ?>
                     <?php if ($request['note'] !== ''): ?><br><em><?php echo esc_html($request['note']); ?></em><?php endif; ?>
                 </p>
@@ -134,8 +134,8 @@ class KeyManagementView {
                     <select name="target" required>
                         <optgroup label="<?php echo esc_attr__('Groups (and everything below)', 'avpvh-ai-search'); ?>"><?php $this->nodeOptions($below, 'group:'); ?></optgroup>
                         <optgroup label="<?php echo esc_attr__('Members', 'avpvh-ai-search'); ?>">
-                            <?php foreach ($this->directory->membersWithin($key['node']) as $memberId => $name): ?>
-                                <option value="<?php echo esc_attr('user:' . $memberId); ?>"><?php echo esc_html($name); ?></option>
+                            <?php foreach ($this->directory->memberTargetsWithin($key['node']) as $target => $name): ?>
+                                <option value="<?php echo esc_attr($target); ?>"><?php echo esc_html($name); ?></option>
                             <?php endforeach; ?>
                         </optgroup>
                     </select>
@@ -152,6 +152,9 @@ class KeyManagementView {
 
     /** @param array{type:string,target:string} $grant */
     private function grantLabel(array $grant): string {
+        if ($grant['type'] === SharedKeyStore::GRANT_SUBJECT) {
+            return $grant['target'];
+        }
         if ($grant['type'] === SharedKeyStore::GRANT_USER) {
             $user = get_userdata((int) $grant['target']);
             return $user ? $user->display_name : '#' . $grant['target'];

@@ -33,10 +33,10 @@ class KeyAccessRequests {
     }
 
     /** A new request, or the user's open request for that group again. */
-    public function add(int $userId, string $node, string $note): string {
+    public function add(int $userId, string $node, string $note, string $subject = '', string $site = ''): string {
         $requests = $this->all();
         foreach ($requests as $request) {
-            if ($request['user_id'] === $userId && $request['node'] === $node && $request['status'] === self::PENDING) {
+            if ($request['user_id'] === $userId && $request['node'] === $node && ($request['subject'] ?? '') === $subject && ($request['site'] ?? '') === $site && $request['status'] === self::PENDING) {
                 return $request['id'];
             }
         }
@@ -51,6 +51,10 @@ class KeyAccessRequests {
             'decided_by' => 0,
             'decided_at' => 0,
         ];
+        if ($subject !== '') {
+            $requests[array_key_last($requests)]['subject'] = $subject;
+            $requests[array_key_last($requests)]['site'] = $site;
+        }
         update_option(self::OPTION, $requests, false);
         return $requestId;
     }

@@ -1,0 +1,93 @@
+<?php
+declare(strict_types=1);
+use Geweb\AISearch\{KeyDirectory, KeyTenantConfig, KeyResolver, LdapDirectory, LdapTreeSource, SharedKeyStore};
+use PHPUnit\Framework\TestCase;
+require_once __DIR__ . '/security-stubs.php';
+require_once __DIR__ . '/fixtures/KeyDirectoryFixture.php';
+
+final class LdapSharedKeysTest extends TestCase {
+    private KeyDirectoryFixture $fixture;
+    protected function setUp(): void {
+        $this->fixture = new KeyDirectoryFixture();
+        $GLOBALS['security_user_meta'] = [2 => ['avpvh_directory_subject' => 'leaf/alice'], 3 => ['avpvh_directory_subject' => 'branch/admin']];
+        $GLOBALS['security_users'] = [new WP_User(2, 'Alice'), new WP_User(3, 'Admin')];
+        $GLOBALS['security_transients'] = [];
+        $GLOBALS['security_caps'] = [];
+        $GLOBALS['avpvh_test_options'] = ['geweb_ai_workspace_definitions' => ['board' => ['workspace_id' => 'board', 'name' => 'Board']]];
+    }
+    protected function tearDown(): void {
+        $GLOBALS['security_users'] = [];
+        $GLOBALS['security_user_meta'] = [];
+        $GLOBALS['security_transients'] = [];
+    }
+    public function testNestedGroupsAndCyclesTerminateInBothDirections(): void {
+        $this->fixture->group('root-members', ['cn=branch-members,dc=example', 'cn=vacant,dc=example']);
+        $this->fixture->entries['cn=leaf-members,dc=example']['member'][] = 'cn=root-members,dc=example';
+        $directory = $this->fixture->directory();
+        self::assertSame(['leaf-members', 'branch-members', 'root-members'], $directory->groupsOf('uid=alice,dc=example'));
+        self::assertSame(['alice'], array_keys($directory->membersOfGroup('root-members')));
+        self::assertSame('Alice', $directory->findByUid('alice')['name']);
+        self::assertSame('alice', $directory->findByEmail('alice@example.test')['uid']);
+    }
+    public function testAmbiguityAndErrorsNeverReturnPartialMembership(): void {
+        $this->fixture->person('other', 'Other', 'alice@example.test');
+        self::assertNull($this->fixture->directory()->findByEmail('alice@example.test'));
+        $this->fixture->group('broken', ['uid=alice,dc=example', 'uid=missing,dc=example']);
+        self::assertNull($this->fixture->directory()->membersOfGroup('broken'));
+        $this->fixture->unavailable = true;
+        self::assertNull($this->fixture->directory()->groupsOf('uid=alice,dc=example'));
+    }
+    public function testRecursionLimitFailsClosed(): void {
+        $previous = 'uid=alice,dc=example';
+        for ($i = 0; $i < 12; $i++) {
+            $this->fixture->group('deep-' . $i, [$previous]);
+            $previous = 'cn=deep-' . $i . ',dc=example';
+        }
+        self::assertNull($this->fixture->directory()->groupsOf('uid=alice,dc=example'));
+        self::assertNull($this->fixture->directory()->membersOfGroup('deep-11'));
+    }
+    public function testFilterInputIsEscaped(): void {
+        self::assertSame('a\\2a\\28\\29\\5c\\00', LdapDirectory::escape("a*()\\\0"));
+        self::assertNull($this->fixture->directory()->findByUid('alice*)(uid=*)'));
+    }
+    public function testTenantTreeAdminRecursionSubjectGrantAndRevocation(): void {
+        $tree = KeyDirectory::configured($this->fixture->config(), $this->fixture->directory());
+        self::assertSame(['tenant:branch', 'tenant:leaf'], $tree->adminNodes(3));
+        self::assertSame(['ws:board', 'tenant:root'], $tree->lineage('ws:board'));
+        self::assertArrayHasKey('subject:alice', $tree->memberTargetsWithin('tenant:root'));
+        $store = new SharedKeyStore();
+        $key = $store->addKey('Root', 'tenant:root', 'test-key', 3);
+        $store->grant($key, SharedKeyStore::GRANT_GROUP, 'tenant:root', 3);
+        $resolver = new KeyResolver($tree, $store);
+        self::assertArrayHasKey($key, $resolver->availableSharedKeys(2));
+        $store->revoke($store->grantsOf($key)[0]['id']);
+        $store->grant($key, SharedKeyStore::GRANT_SUBJECT, 'alice', 3);
+        self::assertArrayHasKey($key, $resolver->availableSharedKeys(2));
+        $GLOBALS['security_transients'] = [];
+        $this->fixture->unavailable = true;
+        self::assertSame([], $resolver->availableSharedKeys(2));
+    }
+    public function testIdentityCacheAndInvalidMetadata(): void {
+        $source = new LdapTreeSource($this->fixture->config(), $this->fixture->directory());
+        self::assertSame('alice', $source->identity(2)['subject']);
+        $reads = $this->fixture->reads;
+        self::assertSame('alice', $source->identity(2)['subject']);
+        self::assertSame($reads, $this->fixture->reads);
+        $GLOBALS['security_user_meta'][2]['avpvh_directory_subject'] = 'bad/unknown';
+        self::assertNull($source->identity(2));
+    }
+    public function testConfigurationRejectsCyclesUnsafeSitesAndMissingSecrets(): void {
+        $good = $this->fixture->config();
+        self::assertTrue($good->valid());
+        $tenants = $good->get('tenants');
+        $tenants['root']['parent'] = 'leaf';
+        self::assertFalse($this->fixture->config(['tenants' => $tenants])->valid());
+        $tenants = $good->get('tenants');
+        $tenants['leaf']['site'] = 'http://example.test';
+        self::assertFalse($this->fixture->config(['tenants' => $tenants])->valid());
+        self::assertFalse($this->fixture->config(['site_tenant' => 'missing'])->valid());
+        self::assertFalse($this->fixture->config(['directory' => ['url' => 'ldap://example.test', 'bind_dn' => 'cn=r', 'base_dn' => 'dc=x', 'bind_password_file' => '/missing']])->valid());
+        self::assertFalse((new KeyTenantConfig([], false))->present());
+        self::assertSame(['ws:board'], array_keys(KeyDirectory::configured(new KeyTenantConfig())->nodes()));
+    }
+}

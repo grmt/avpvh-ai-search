@@ -13,6 +13,7 @@ class SharedKeyStore {
     public const OPTION_GRANTS = 'geweb_aisearch_shared_key_grants';
     public const GRANT_GROUP = 'group';
     public const GRANT_USER = 'user';
+    public const GRANT_SUBJECT = 'subject';
 
     /**
      * @return array<string,array{id:string,label:string,node:string,secret:string,created_by:int,created_at:int}>

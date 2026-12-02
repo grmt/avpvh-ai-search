@@ -31,21 +31,34 @@ class KeyResolver {
         if ($userId <= 0) {
             return [];
         }
+        $identity = $this->directory->ldapSource()?->identity($userId);
+        return $this->keysFor($this->directory->memberNodes($userId), $userId, $identity['subject'] ?? '');
+    }
+
+    /** Shared entitlement logic for local users and broker subjects. */
+    public function keysFor(array $memberNodes, int $userId = 0, string $subject = ''): array {
         $reach = [];
-        foreach ($this->directory->memberNodes($userId) as $node) {
+        foreach ($memberNodes as $node) {
             $reach = array_merge($reach, $this->directory->lineage($node));
         }
         $keys = $this->store->keys();
         $available = [];
         foreach ($this->store->grants() as $grant) {
-            $applies = $grant['type'] === SharedKeyStore::GRANT_USER
-                ? (int) $grant['target'] === $userId
-                : in_array($grant['target'], $reach, true);
-            if ($applies && isset($keys[$grant['key_id']])) {
-                $available[$grant['key_id']] = $keys[$grant['key_id']];
+            $key = $keys[$grant['key_id']] ?? null;
+            if ($key !== null && $this->grantApplies($grant, $key, $reach, $userId, $subject)) {
+                $available[$grant['key_id']] = $key;
             }
         }
         return $available;
+    }
+
+    private function grantApplies(array $grant, array $key, array $reach, int $userId, string $subject): bool {
+        return match ($grant['type']) {
+            SharedKeyStore::GRANT_USER => $userId > 0 && (int) $grant['target'] === $userId,
+            SharedKeyStore::GRANT_SUBJECT => $subject !== '' && $grant['target'] === $subject && in_array($key['node'], $reach, true),
+            SharedKeyStore::GRANT_GROUP => in_array($grant['target'], $reach, true),
+            default => false,
+        };
     }
 
     /** The user's own pick ('own' or a shared key id), '' when they made none. */

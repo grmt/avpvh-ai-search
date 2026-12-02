@@ -52,11 +52,16 @@ class KeyTenantConfig {
         if (isset($data['broker'])) {
             $this->validateBroker($data['broker'], $data['site_tenant']);
         }
+        if (isset($data['broker_sites']) && !is_array($data['broker_sites'])) {
+            throw new \UnexpectedValueException();
+        }
         foreach ($data['broker_sites'] ?? [] as $id => $site) {
             if (!isset($data['tenants'][$id])) {
                 throw new \UnexpectedValueException();
             }
-            self::readSecret($site['secret_file'] ?? '');
+            if (strlen(self::readSecret($site['secret_file'] ?? '')) < 32) {
+                throw new \UnexpectedValueException();
+            }
         }
     }
 
@@ -97,7 +102,9 @@ class KeyTenantConfig {
         if (($broker['site'] ?? '') !== $site || !str_ends_with($broker['url'], '/wp-json/avpvh-ai/v1/broker')) {
             throw new \UnexpectedValueException();
         }
-        self::readSecret($broker['secret_file'] ?? '');
+        if (strlen(self::readSecret($broker['secret_file'] ?? '')) < 32) {
+            throw new \UnexpectedValueException();
+        }
     }
 
     private function assertHttps(string $url): void {

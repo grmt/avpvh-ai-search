@@ -29,9 +29,12 @@ class ProviderFactory {
      * (their own or a shared one) over the shared passage index, else the
      * site's key and store.
      */
-    public static function makeForCurrentUser(): AIProviderInterface {
-        $resolved = (new KeyResolver())->resolve(get_current_user_id());
+    public static function makeForCurrentUser(string $kind = 'chat'): AIProviderInterface {
+        $resolved = (new KeyResolver())->resolve(get_current_user_id(), $kind);
         self::$lastKeyId = $resolved['key_id'] ?? '';
+        if (isset($resolved['transport'])) {
+            return new Gemini('', new PassageContext(), $resolved['transport']);
+        }
         if ($resolved === null && KeyTenantConfig::current()->present()) {
             throw new ConfigurationException(__('Choose an available Gemini key under "Your Gemini key".', 'avpvh-ai-search'));
         }

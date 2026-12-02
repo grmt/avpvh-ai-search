@@ -23,7 +23,7 @@ class GeminiHttpClient {
     /**
      * @param array<string,callable|null> $callbacks
      */
-    public function __construct(string $apiKey, GeminiRequestDiagnostics $diagnostics, array $callbacks = []) {
+    public function __construct(string $apiKey, GeminiRequestDiagnostics $diagnostics, array $callbacks = [], private ?GeminiTransport $transport = null) {
         $this->apiKey = $apiKey;
         $this->diagnostics = $diagnostics;
         $this->logInfoCallback = isset($callbacks['log_info']) && is_callable($callbacks['log_info']) ? $callbacks['log_info'] : null;
@@ -40,6 +40,9 @@ class GeminiHttpClient {
      * @throws \Exception
      */
     public function request(string $url, ?array $body = null, string $method = 'POST', int $timeoutSeconds = 90, int $maxAttempts = 2, int $overallAttemptBase = 0, int $overallAttemptMax = 2): array {
+        if ($this->transport !== null) {
+            return $this->transport->request($url, $body, $method, $timeoutSeconds);
+        }
         if ($this->apiKey === '') {
             throw new ConfigurationException('Configuration error');
         }
@@ -196,6 +199,9 @@ class GeminiHttpClient {
      * @throws \Exception
      */
     public function streamingRequest(string $url, array $body, int $timeoutSeconds = 90, int $maxAttempts = 2, int $overallAttemptBase = 0, int $overallAttemptMax = 2): array {
+        if ($this->transport !== null) {
+            throw new KeyBrokerException('Streaming is unavailable with a shared broker key.', 403);
+        }
         if ($this->apiKey === '') {
             throw new ConfigurationException('Configuration error');
         }

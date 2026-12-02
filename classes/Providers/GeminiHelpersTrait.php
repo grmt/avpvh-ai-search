@@ -59,28 +59,6 @@ trait GeminiHelpersTrait {
     private const MODEL_SELECTION_MODE_DEFAULT = 'default';
     private const MODEL_SELECTION_MODE_CUSTOM = 'custom';
     private const TRANSIENT_MODELS = 'geweb_aisearch_gemini_models_v3';
-    private const MODEL_PRICING_USD_PER_MILLION = [
-        'gemini-3.7-flash' => [
-            'input' => 0.75,
-            'output' => 3.75,
-        ],
-        'gemini-3.6-flash' => [
-            'input' => 0.75,
-            'output' => 3.75,
-        ],
-        'gemini-3.5-flash-lite' => [
-            'input' => 0.30,
-            'output' => 2.50,
-        ],
-        'gemini-2.5-flash' => [
-            'input' => 0.30,
-            'output' => 2.50,
-        ],
-        'gemini-2.5-pro' => [
-            'input' => 1.25,
-            'output' => 10.00,
-        ],
-    ];
     private const DEFAULT_SUMMARY_TIMEOUT_SECONDS = 12;
     private const DEFAULT_DOCUMENT_PROCESSING_TIMEOUT_SECONDS = 60;
     private const DEFAULT_UPLOAD_OPERATION_TIMEOUT_SECONDS = 300;
@@ -130,15 +108,29 @@ trait GeminiHelpersTrait {
     }
 
     public function getModels(bool $forceRefresh = false): array {
-        return $this->createModelRegistry()->getModels($forceRefresh);
+        return $this->transport !== null ? array_values(array_unique([$this->getModel(), self::DEFAULT_MODEL, GeminiModelRules::RECOMMENDED_MODEL, GeminiModelRules::EFFICIENT_MODEL])) : $this->createModelRegistry()->getModels($forceRefresh);
     }
 
     public function getModel(): string {
+        if ($this->transport !== null) {
+            $model = $this->brokerModel();
+            GeminiModelRules::assertValidModelName($model);
+            return $model;
+        }
         return $this->createModelRegistry()->getModel();
     }
 
+    /** Resolve defaults locally; a broker key cannot enumerate Google's models. */
+    private function brokerModel(): string {
+        $model = trim((string) UserScope::getWorkspaceConfigOption(self::OPTION_MODEL, ''));
+        $mode = (string) UserScope::getWorkspaceConfigOption(self::OPTION_MODEL_SELECTION_MODE, '');
+        $legacyDefault = $mode !== self::MODEL_SELECTION_MODE_CUSTOM && in_array($model, array_merge([''], self::LEGACY_DEFAULT_MODELS), true);
+        $useDefault = $model === '' || $mode === self::MODEL_SELECTION_MODE_DEFAULT || $legacyDefault;
+        return $useDefault ? self::DEFAULT_MODEL : $model;
+    }
+
     public function getDefaultModel(?array $models = null): string {
-        return $this->createModelRegistry()->getDefaultModel($models);
+        return $this->transport !== null ? $this->getModel() : $this->createModelRegistry()->getDefaultModel($models);
     }
 
     public function getDefaultSystemInstruction(): string {
@@ -325,7 +317,7 @@ trait GeminiHelpersTrait {
     }
 
     private function isTimeoutException(\Exception $exception): bool {
-        return $this->messageContainsAny($exception->getMessage(), ['timed out', 'timeout', 'operation timed out', 'cURL error 28']);
+        return !($exception instanceof KeyBrokerException) && $this->messageContainsAny($exception->getMessage(), ['timed out', 'timeout', 'operation timed out', 'cURL error 28']);
     }
 
     private function getSummaryTimeoutSeconds(): int {
@@ -492,26 +484,11 @@ trait GeminiHelpersTrait {
     }
 
     private function extractUsageMetadata(array $result): array {
-        $usage = isset($result['usageMetadata']) && is_array($result['usageMetadata']) ? $result['usageMetadata'] : [];
-        if (empty($usage)) { return []; }
-        $mapped = [
-            'input_tokens' => (int) ($usage['promptTokenCount'] ?? 0),
-            'output_tokens' => (int) ($usage['candidatesTokenCount'] ?? 0),
-            'total_tokens' => (int) ($usage['totalTokenCount'] ?? 0),
-            'thought_tokens' => (int) ($usage['thoughtsTokenCount'] ?? 0),
-            'tool_tokens' => (int) ($usage['toolUsePromptTokenCount'] ?? 0),
-            'cached_tokens' => (int) ($usage['cachedContentTokenCount'] ?? 0),
-        ];
-        return array_filter($mapped, static function (int $value): bool { return $value > 0; });
+        return GeminiUsage::extract($result);
     }
 
     private function estimateTextGenerationCost(array $usage, string $model): ?float {
-        $pricing = !empty($usage) ? (self::MODEL_PRICING_USD_PER_MILLION[$model] ?? null) : null;
-        if (!is_array($pricing)) { return null; }
-        $inputTokens = (int) ($usage['input_tokens'] ?? 0);
-        $outputTokens = (int) ($usage['output_tokens'] ?? 0);
-        if ($inputTokens <= 0 && $outputTokens <= 0) { return null; }
-        return (($inputTokens / 1_000_000) * (float) ($pricing['input'] ?? 0)) + (($outputTokens / 1_000_000) * (float) ($pricing['output'] ?? 0));
+        return GeminiUsage::cost($usage, $model);
     }
 
     private function recordModelStatus(string $model, string $status, string $message = '', array $details = []): void {
@@ -588,7 +565,7 @@ trait GeminiHelpersTrait {
     }
 
     private function supportsThoughtSummaries(string $model): bool {
-        return GeminiModelRules::supportsThoughtSummaries($model);
+        return $this->transport === null && GeminiModelRules::supportsThoughtSummaries($model);
     }
 
     private function logInfo(string $message): void { error_log($this->buildLogLine('INFO', $message)); }
@@ -606,7 +583,7 @@ trait GeminiHelpersTrait {
             'is_timeout' => fn(\Exception $exception): bool => $this->isTimeoutException($exception),
             'api_failure' => function (string $model, int $httpCode, string $responseBody): void { $this->handleHttpApiFailure($model, $httpCode, $responseBody); },
             'stream_progress' => $this->streamProgressCallback,
-        ]);
+        ], $this->transport);
     }
     private function createStoreClient(): GeminiStoreClient {
         if ($this->storeClient instanceof GeminiStoreClient) { return $this->storeClient; }
@@ -656,7 +633,7 @@ trait GeminiHelpersTrait {
             'append_excluded_sources_instruction' => function (string $systemInstruction, array $excludedSources): string { return $this->appendExcludedSourcesInstruction($systemInstruction, $excludedSources); },
             'make_request' => function (string $url, ?array $body = null, string $method = 'POST', int $timeoutSeconds = self::DEFAULT_HTTP_TIMEOUT_SECONDS, int $maxAttempts = self::DEFAULT_SYSTEM_RETRIES, int $overallAttemptBase = 0, int $overallAttemptMax = self::DEFAULT_SYSTEM_RETRIES): array { return $this->makeRequest($url, $body, $method, $timeoutSeconds, $maxAttempts, $overallAttemptBase, $overallAttemptMax); },
             'make_streaming_request' => function (string $url, array $body, int $timeoutSeconds, int $maxAttempts = self::DEFAULT_SYSTEM_RETRIES, int $overallAttemptBase = 0, int $overallAttemptMax = self::DEFAULT_SYSTEM_RETRIES): array { return $this->makeStreamingRequest($url, $body, $timeoutSeconds, $maxAttempts, $overallAttemptBase, $overallAttemptMax); },
-            'supports_thought_summaries' => function (string $model): bool { return $this->supportsThoughtSummaries($model); }, 'is_timeout_exception' => function (\Exception $exception): bool { return $this->isTimeoutException($exception); },
+            'supports_thought_summaries' => function (string $model): bool { return $this->supportsThoughtSummaries($model); }, 'is_timeout_exception' => function (\Exception $exception): bool { return $this->transport === null && $this->isTimeoutException($exception); },
             'log_info' => function (string $message): void { $this->logInfo($message); }, 'log_warning' => function (string $message): void { $this->logWarning($message); },
             'format_runtime_log_context_suffix' => function (): string { return $this->formatRuntimeLogContextSuffix(); }, 'get_runtime_log_context' => function (): array { return $this->runtimeLogContext; },
             'set_runtime_log_context' => function (array $context): void { $this->runtimeLogContext = $context; }, 'format_retry_triplet' => function (int $attempt, int $phaseAttemptMax, int $overallAttemptMax): string { return $this->formatRetryTriplet($attempt, $phaseAttemptMax, $overallAttemptMax); },
@@ -665,7 +642,7 @@ trait GeminiHelpersTrait {
             'record_model_status' => function (string $model, string $status, string $message = ''): void { $this->recordModelStatus($model, $status, $message); },
             'extract_candidate_text' => function (array $result): string { return $this->extractCandidateText($result); }, 'build_response_meta' => function (array $result, string $model, array $promptDescriptor = []): array { return $this->buildResponseMeta($result, $model, $promptDescriptor); },
             'is_gemini2_model' => function (string $model): bool { return $this->isGemini2Model($model); }, 'get_http_timeout_seconds' => function (string $model = ''): int { return $this->getHttpTimeoutSeconds($model); },
-            'get_system_retry_count' => function (): int { return $this->getSystemRetryCount(); }, 'get_human_retry_count' => function (): int { return $this->getHumanRetryCount(); },
+            'get_system_retry_count' => function (): int { return $this->transport !== null ? 1 : $this->getSystemRetryCount(); }, 'get_human_retry_count' => function (): int { return $this->transport !== null ? 0 : $this->getHumanRetryCount(); },
             'get_user_scoped_option' => function (string $optionName, $default = false) { return $this->getUserScopedOption($optionName, $default); },
             'update_user_scoped_option' => function (string $optionName, $value): bool { return $this->updateUserScopedOption($optionName, $value); },
             'delete_user_scoped_option' => function (string $optionName): void { $this->deleteUserScopedOption($optionName); },
@@ -696,7 +673,7 @@ trait GeminiHelpersTrait {
             'make_request' => function (string $url, ?array $body = null, string $method = 'POST', int $timeoutSeconds = self::DEFAULT_HTTP_TIMEOUT_SECONDS): array { return $this->makeRequest($url, $body, $method, $timeoutSeconds); },
             'extract_candidate_text' => function (array $response): string { return $this->extractCandidateText($response); },
             'extract_resolved_model_name' => function (array $response, string $fallback = ''): string { return $this->extractResolvedModelName($response, $fallback); },
-            'is_timeout_exception' => function (\Exception $exception): bool { return $this->isTimeoutException($exception); },
+            'is_timeout_exception' => function (\Exception $exception): bool { return $this->transport === null && $this->isTimeoutException($exception); },
             'sanitize_connection_error_message' => function (string $message): string { return $this->sanitizeConnectionErrorMessage($message); },
             'supports_file_search' => function (string $model): bool { return $this->supportsFileSearch($model); },
             'prepend_official_latest_aliases' => function (array $models): array { return $this->prependOfficialLatestAliases($models); },

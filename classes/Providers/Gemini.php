@@ -55,8 +55,8 @@ class Gemini implements AIProviderInterface {
      * @param string|null $apiKey A user's own key; null for the site's key.
      * @param PassageContext|null $passageContext Answer from the shared passage index (needed with a user's key, which cannot reach the site's store).
      */
-    public function __construct(?string $apiKey = null, ?PassageContext $passageContext = null) {
-        $this->apiKey = $apiKey ?? (new Encryption())->getApiKey();
+    public function __construct(?string $apiKey = null, ?PassageContext $passageContext = null, private ?GeminiTransport $transport = null) {
+        $this->apiKey = $transport !== null ? '' : ($apiKey ?? (new Encryption())->getApiKey());
         $this->passageContext = $passageContext;
         $this->model = $this->getModel();
         $this->requestDiagnostics = new GeminiRequestDiagnostics();
@@ -165,7 +165,7 @@ class Gemini implements AIProviderInterface {
      * @throws \Exception On API or network error
      */
     public function search(array $messages, ?string $model = null, ?string $promptOverride = null, array $excludedSources = []): array {
-        if (empty($this->apiKey)) {
+        if ($this->apiKey === '' && $this->transport === null) {
             throw new ConfigurationException('Configuration error');
         }
         if ($this->passageContext === null) {
@@ -188,7 +188,7 @@ class Gemini implements AIProviderInterface {
      * @throws \Exception On API or network error
      */
     public function generateText(string $prompt, ?string $model = null): string {
-        if (empty($this->apiKey)) {
+        if ($this->apiKey === '' && $this->transport === null) {
             throw new ConfigurationException('Configuration error');
         }
         $requestModel = is_string($model) && $model !== '' ? $model : $this->model;

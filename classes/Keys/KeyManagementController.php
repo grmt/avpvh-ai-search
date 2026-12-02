@@ -195,7 +195,10 @@ class KeyManagementController {
     public function ajaxChoose(): void {
         check_ajax_referer(UserGeminiKeyController::NONCE_ACTION, 'nonce');
         $userId = get_current_user_id();
-        $choice = isset($_POST['choice']) ? sanitize_key(wp_unslash($_POST['choice'])) : '';
+        $choice = isset($_POST['choice']) && is_string($_POST['choice']) ? wp_unslash($_POST['choice']) : '';
+        if (!preg_match('/^(?:own|(?:b:)?k[a-z0-9]+)$/D', $choice)) {
+            wp_send_json_error(['message' => __('Invalid key choice.', 'avpvh-ai-search')], 400);
+        }
         if ($userId <= 0 || !(new KeyResolver($this->directory, $this->store))->choose($userId, $choice)) {
             wp_send_json_error(['message' => __('This key is not available to you.', 'avpvh-ai-search')], 403);
         }
@@ -207,6 +210,11 @@ class KeyManagementController {
         check_ajax_referer(UserGeminiKeyController::NONCE_ACTION, 'nonce');
         $userId = get_current_user_id();
         $node = isset($_POST['node']) ? sanitize_text_field(wp_unslash($_POST['node'])) : '';
+        $broker = KeyBrokerClient::current();
+        if ($userId > 0 && $broker !== null && str_starts_with($node, 'tenant:')) {
+            $this->requestBroker($broker, $userId, $node);
+            return;
+        }
         if ($userId <= 0 || !in_array($node, $this->directory->memberNodes($userId), true)) {
             wp_send_json_error(['message' => __('You can only ask in a group you belong to.', 'avpvh-ai-search')], 403);
         }
@@ -215,4 +223,14 @@ class KeyManagementController {
         $this->requests->add($userId, $node, $note, $identity['subject'] ?? '');
         wp_send_json_success(['message' => __('Your request was sent to the group admins.', 'avpvh-ai-search')]);
     }
+    private function requestBroker(KeyBrokerClient $broker, int $userId, string $node): void {
+        $note = isset($_POST['note']) && is_string($_POST['note']) ? sanitize_textarea_field(wp_unslash($_POST['note'])) : '';
+        try {
+            $broker->call('requests', ['subject' => KeyBrokerClient::subject($userId), 'node' => $node, 'note' => mb_substr($note, 0, 500)]);
+        } catch (KeyBrokerException $error) {
+            wp_send_json_error(['message' => __('The access request could not be sent. Please try again.', 'avpvh-ai-search')], 503);
+        }
+        wp_send_json_success(['message' => __('Your request was sent to the group admins.', 'avpvh-ai-search')]);
+    }
+
 }

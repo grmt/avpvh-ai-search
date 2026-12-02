@@ -98,7 +98,7 @@ trait WPAjaxTrait {
                 'requested_model' => $selectedModel,
                 'temporary_prompt' => $temporaryPrompt,
                 'excluded_sources' => $this->extractExcludedSourcesFromRequest(),
-                'own_key' => UserGeminiKey::has(get_current_user_id()),
+                'own_key' => (new KeyResolver())->resolve(get_current_user_id()) !== null,
                 'created_at' => time(),
                 'updated_at' => time(),
                 'result' => null,

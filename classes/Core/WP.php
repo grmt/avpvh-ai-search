@@ -62,6 +62,7 @@ class WP {
         (new WorkspacePageVisibility())->registerHooks();
         (new ChatLetterController())->registerHooks();
         (new UserGeminiKeyController())->registerHooks();
+        (new KeyManagementController())->registerHooks();
         (new PassageIndex())->registerHooks();
         (new PassageIndexAdminController())->registerHooks();
         AdminSetupChecklist::registerHooks();

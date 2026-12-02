@@ -1,0 +1,189 @@
+<?php
+namespace Geweb\AISearch;
+
+defined('ABSPATH') || exit;
+
+/**
+ * Shared Gemini keys: group admins add keys, make them available to groups
+ * below them or to members, decide on requests and see the usage; members
+ * pick the one key they use and ask for access.
+ *
+ * Admin actions are plain form posts to admin-ajax.php that go back to the
+ * management page; the member actions answer JSON.
+ */
+class KeyManagementController {
+    public const PAGE_VAR = 'geweb_ai_keys';
+    public const NONCE_ACTION = 'geweb_ai_shared_keys';
+    private const ADMIN_ACTION = 'geweb_shared_key_admin';
+
+    private KeyDirectory $directory;
+    private SharedKeyStore $store;
+    private KeyAccessRequests $requests;
+    /** @var callable(string):string */
+    private $validate;
+
+    /** @param (callable(string):string)|null $validate Error message for a key Google refuses, '' when it works. */
+    public function __construct(?KeyDirectory $directory = null, ?SharedKeyStore $store = null, ?KeyAccessRequests $requests = null, ?callable $validate = null) {
+        $this->directory = $directory ?? KeyDirectory::current();
+        $this->store = $store ?? new SharedKeyStore();
+        $this->requests = $requests ?? new KeyAccessRequests();
+        $this->validate = $validate ?? [UserGeminiKey::class, 'validate'];
+    }
+
+    public function registerHooks(): void {
+        GuestAccess::registerFrontendAjax(self::ADMIN_ACTION, [$this, 'handleAdminForm']);
+        GuestAccess::registerFrontendAjax('geweb_choose_gemini_key', [$this, 'ajaxChoose']);
+        GuestAccess::registerFrontendAjax('geweb_request_gemini_key', [$this, 'ajaxRequest']);
+        add_action('template_redirect', [$this, 'maybeRenderPage']);
+    }
+
+    /** The management page, for group admins only. */
+    public static function pageUrl(array $args = []): string {
+        return add_query_arg(array_merge([self::PAGE_VAR => 'manage'], $args), home_url('/'));
+    }
+
+    public function maybeRenderPage(): void {
+        if (!isset($_GET[self::PAGE_VAR])) {
+            return;
+        }
+        $userId = get_current_user_id();
+        if ($userId <= 0 || $this->directory->adminNodes($userId) === []) {
+            wp_die(esc_html__('Only group admins can manage shared Gemini keys.', 'avpvh-ai-search'), '', ['response' => 403]);
+        }
+        $notice = isset($_GET['notice']) ? sanitize_text_field(wp_unslash($_GET['notice'])) : '';
+        get_header();
+        (new KeyManagementView($this->directory, $this->store, $this->requests))->render($userId, self::ADMIN_ACTION, $notice);
+        get_footer();
+        exit;
+    }
+
+    /** One admin form post: do it, then back to the page with what happened. */
+    public function handleAdminForm(): void {
+        check_ajax_referer(self::NONCE_ACTION, 'nonce');
+        $userId = get_current_user_id();
+        $op = isset($_POST['op']) ? sanitize_key(wp_unslash($_POST['op'])) : '';
+        $field = static fn(string $name): string => isset($_POST[$name]) ? sanitize_text_field(wp_unslash($_POST[$name])) : '';
+        try {
+            $notice = $this->runAdminOperation($userId, $op, $field);
+        } catch (\InvalidArgumentException $refused) {
+            $notice = $refused->getMessage();
+        }
+        wp_safe_redirect(self::pageUrl(['notice' => $notice]));
+        exit;
+    }
+
+    /**
+     * @param callable(string):string $field
+     * @throws \InvalidArgumentException When the admin may not do this.
+     */
+    public function runAdminOperation(int $userId, string $op, callable $field): string {
+        switch ($op) {
+            case 'add_key':
+                return $this->addKey($userId, $field('label'), $field('node'), $field('api_key'));
+            case 'remove_key':
+                $this->managedKey($userId, $field('key_id'));
+                $this->store->removeKey($field('key_id'));
+                return __('Key removed.', 'avpvh-ai-search');
+            case 'grant':
+                return $this->grant($userId, $field('key_id'), $field('target'));
+            case 'revoke':
+                $grant = $this->store->findGrant($field('grant_id'));
+                $this->managedKey($userId, (string) ($grant['key_id'] ?? ''));
+                $this->store->revoke($field('grant_id'));
+                return __('Access withdrawn.', 'avpvh-ai-search');
+            case 'approve':
+            case 'reject':
+                return $this->decide($userId, $field('request_id'), $op === 'approve' ? $field('key_id') : '');
+            default:
+                throw new \InvalidArgumentException(__('Unknown action.', 'avpvh-ai-search'));
+        }
+    }
+
+    private function addKey(int $userId, string $label, string $node, string $apiKey): string {
+        $this->assertAdmin($userId, $node);
+        $apiKey = UserGeminiKey::normalize($apiKey);
+        if ($apiKey === '' || trim($label) === '') {
+            throw new \InvalidArgumentException(__('Give the key a name and paste a Gemini API key.', 'avpvh-ai-search'));
+        }
+        $error = (string) ($this->validate)($apiKey);
+        if ($error !== '') {
+            throw new \InvalidArgumentException($error);
+        }
+        $this->store->addKey(mb_substr(trim($label), 0, 80), $node, $apiKey, $userId);
+        return __('Key added. Make it available to groups or members below.', 'avpvh-ai-search');
+    }
+
+    /** $target is "group:<node>" or "user:<id>"; only within the key's own group. */
+    private function grant(int $userId, string $keyId, string $target): string {
+        $key = $this->managedKey($userId, $keyId);
+        [$type, $value] = array_pad(explode(':', $target, 2), 2, '');
+        if ($type === SharedKeyStore::GRANT_GROUP && $this->directory->exists($value) && $this->directory->isWithin($value, $key['node'])) {
+            $this->store->grant($keyId, SharedKeyStore::GRANT_GROUP, $value, $userId);
+        } elseif ($type === SharedKeyStore::GRANT_USER && isset($this->directory->membersWithin($key['node'])[(int) $value])) {
+            $this->store->grant($keyId, SharedKeyStore::GRANT_USER, (string) (int) $value, $userId);
+        } else {
+            throw new \InvalidArgumentException(__('A key can only be made available to its own group, groups below it, or their members.', 'avpvh-ai-search'));
+        }
+        return __('Key made available.', 'avpvh-ai-search');
+    }
+
+    /** Approve with a key the admin manages for that group, or reject ($keyId ''). */
+    private function decide(int $userId, string $requestId, string $keyId): string {
+        $request = $this->requests->find($requestId);
+        if ($request === null || $request['status'] !== KeyAccessRequests::PENDING) {
+            throw new \InvalidArgumentException(__('This request was already handled.', 'avpvh-ai-search'));
+        }
+        $this->assertAdmin($userId, $request['node']);
+        if ($keyId === '') {
+            $this->requests->decide($requestId, KeyAccessRequests::REJECTED, $userId);
+            return __('Request rejected.', 'avpvh-ai-search');
+        }
+        $key = $this->managedKey($userId, $keyId);
+        if (!$this->directory->isWithin($request['node'], $key['node'])) {
+            throw new \InvalidArgumentException(__('Choose a key of this group or of a group above it.', 'avpvh-ai-search'));
+        }
+        $this->store->grant($keyId, SharedKeyStore::GRANT_USER, (string) $request['user_id'], $userId);
+        $this->requests->decide($requestId, KeyAccessRequests::APPROVED, $userId);
+        return __('Request approved.', 'avpvh-ai-search');
+    }
+
+    /** @return array{id:string,label:string,node:string,secret:string,created_by:int,created_at:int} */
+    private function managedKey(int $userId, string $keyId): array {
+        $key = $this->store->find($keyId);
+        if ($key === null) {
+            throw new \InvalidArgumentException(__('That key no longer exists.', 'avpvh-ai-search'));
+        }
+        $this->assertAdmin($userId, $key['node']);
+        return $key;
+    }
+
+    private function assertAdmin(int $userId, string $node): void {
+        if (!$this->directory->exists($node) || !$this->directory->isAdmin($userId, $node)) {
+            throw new \InvalidArgumentException(__('Only admins of this group can do that.', 'avpvh-ai-search'));
+        }
+    }
+
+    /** A member picks the one key their answers use. */
+    public function ajaxChoose(): void {
+        check_ajax_referer(UserGeminiKeyController::NONCE_ACTION, 'nonce');
+        $userId = get_current_user_id();
+        $choice = isset($_POST['choice']) ? sanitize_key(wp_unslash($_POST['choice'])) : '';
+        if ($userId <= 0 || !(new KeyResolver($this->directory, $this->store))->choose($userId, $choice)) {
+            wp_send_json_error(['message' => __('This key is not available to you.', 'avpvh-ai-search')], 403);
+        }
+        wp_send_json_success(['choice' => $choice]);
+    }
+
+    /** A member asks the admins of one of their groups for a key. */
+    public function ajaxRequest(): void {
+        check_ajax_referer(UserGeminiKeyController::NONCE_ACTION, 'nonce');
+        $userId = get_current_user_id();
+        $node = isset($_POST['node']) ? sanitize_text_field(wp_unslash($_POST['node'])) : '';
+        if ($userId <= 0 || !in_array($node, $this->directory->memberNodes($userId), true)) {
+            wp_send_json_error(['message' => __('You can only ask in a group you belong to.', 'avpvh-ai-search')], 403);
+        }
+        $note = isset($_POST['note']) ? sanitize_textarea_field(wp_unslash($_POST['note'])) : '';
+        $this->requests->add($userId, $node, $note);
+        wp_send_json_success(['message' => __('Your request was sent to the group admins.', 'avpvh-ai-search')]);
+    }
+}

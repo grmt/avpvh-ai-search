@@ -75,6 +75,7 @@ class UserGeminiKeyController {
                     <button type="submit" class="geweb-ai-user-key-save"><?php echo esc_html__('Save', 'avpvh-ai-search'); ?></button>
                     <button type="button" class="geweb-ai-user-key-delete"<?php echo $hint === '' ? ' hidden' : ''; ?>><?php echo esc_html__('Remove key', 'avpvh-ai-search'); ?></button>
                 </form>
+                <?php UserKeyChoiceView::render(get_current_user_id()); ?>
                 <p class="geweb-ai-user-key-help">
                     <?php echo esc_html__('Create a free key in Google AI Studio. Your questions and the matching passages from this site are sent to Google with your key, and any costs are billed to you, not to the site.', 'avpvh-ai-search'); ?>
                     <a href="<?php echo esc_url(self::AI_STUDIO_URL); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html__('Google AI Studio', 'avpvh-ai-search'); ?></a>

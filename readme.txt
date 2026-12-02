@@ -4,7 +4,7 @@ Tags: search, ai, gemini, artificial intelligence, semantic search
 Requires at least: 7.1
 Tested up to: 7.1
 Requires PHP: 8.4
-Stable tag: 3.0.9
+Stable tag: 3.1.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: avpvh-ai-search
@@ -170,6 +170,13 @@ Available filters:
 * `geweb_aisearch_ai_textarea_placeholder` - AI question textarea placeholder
 
 == Changelog ==
+
+= 3.1.0 =
+* Added: members can save their own Gemini API key (🔑 "Your Gemini key" in the workspace). Their AI answers then come from the shared passage index and are billed to their key, not to the site.
+* Added: in the search box, choose "Similar words", "Whole words" or "Exact phrase"; matches in section headings are marked too.
+* Added: a page opened from a search result marks every match, scrolls to the first and offers previous / next.
+* Changed: members can always search and open chats; asking the AI needs their own key, unless the site shares its key with their workspace. The setup notice about frontend access is gone.
+* Fixed: rebuilding the search index failed when the index did not exist yet.
 
 = 3.0.9 =
 * Added: the search box searches passages in the pages and documents through Meilisearch, with the matching words marked and a link to the place in the page or PDF. Members only see passages from their own workspaces and public pages.

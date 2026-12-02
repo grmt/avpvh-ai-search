@@ -109,7 +109,10 @@ test('AI job polling continues past 120 status checks while the job progresses',
 		let polls = 0;
 		let finalResponse;
 		Date.now = () => now;
-		globalThis.setTimeout = (resolve, delay) => { now += delay; resolve(); };
+		globalThis.setTimeout = (resolve, delay) => {
+			now += delay;
+			resolve();
+		};
 		const chat = Object.assign(Object.create(globalThis.GewebAIChat), {
 			getSelectedModel: () => 'fixture', getAjaxTimeoutSecondsForModel: () => 60,
 			setLoaderOpacity() {}, updateLoaderFromJobProgress() {},
@@ -117,7 +120,9 @@ test('AI job polling continues past 120 status checks while the job progresses',
 				polls += 1;
 				return { data: { status: polls === 125 ? 'completed' : 'running', updated_at: Math.floor(now / 1000), result: { answer: 'Finished' } } };
 			},
-			async handleResponse(response) { finalResponse = response; },
+			async handleResponse(response) {
+				finalResponse = response;
+			},
 		});
 		try {
 			const handled = await chat.pollAiChatJob('fixture-job', null, { intervalMs: 500 });
@@ -140,12 +145,20 @@ test('a stale running job reports total elapsed time without claiming Google tim
 		let polls = 0;
 		let finalResponse;
 		Date.now = () => now;
-		globalThis.setTimeout = (resolve, delay) => { now += delay; resolve(); };
+		globalThis.setTimeout = (resolve, delay) => {
+			now += delay;
+			resolve();
+		};
 		const chat = Object.assign(Object.create(globalThis.GewebAIChat), {
 			getSelectedModel: () => 'fixture', getAjaxTimeoutSecondsForModel: () => 2,
 			setLoaderOpacity() {}, updateLoaderFromJobProgress() {},
-			async requestFrontendConversation() { polls += 1; return { data: { status: 'running', updated_at: 1000 } }; },
-			async handleResponse(response) { finalResponse = response; },
+			async requestFrontendConversation() {
+				polls += 1;
+				return { data: { status: 'running', updated_at: 1000 } };
+			},
+			async handleResponse(response) {
+				finalResponse = response;
+			},
 		});
 		try {
 			await chat.pollAiChatJob('fixture-job', null, { intervalMs: 500, requestStartedAtMs: now - 300_000 });

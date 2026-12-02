@@ -81,7 +81,7 @@ class KeyTenantConfig {
     }
 
     private function validateDirectory(array $directory): void {
-        $url = parse_url($directory['url'] ?? '');
+        $url = wp_parse_url($directory['url'] ?? '');
         if (!in_array($url['scheme'] ?? '', ['ldap', 'ldaps'], true) || empty($url['host']) || empty($directory['bind_dn']) || empty($directory['base_dn'])) {
             throw new \UnexpectedValueException();
         }
@@ -97,7 +97,7 @@ class KeyTenantConfig {
     }
 
     private function assertHttps(string $url): void {
-        $parts = parse_url($url);
+        $parts = wp_parse_url($url);
         if (($parts['scheme'] ?? '') !== 'https' || empty($parts['host']) || isset($parts['user']) || isset($parts['query']) || isset($parts['fragment'])) {
             throw new \UnexpectedValueException();
         }

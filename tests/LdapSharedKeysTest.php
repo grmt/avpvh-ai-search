@@ -90,4 +90,73 @@ final class LdapSharedKeysTest extends TestCase {
         self::assertFalse((new KeyTenantConfig([], false))->present());
         self::assertSame(['ws:board'], array_keys(KeyDirectory::configured(new KeyTenantConfig())->nodes()));
     }
+    public function testMalformedConfigurationCannotRestoreLegacyRightsOrSiteKey(): void {
+        $path = ABSPATH . 'wp-content/avpvh-ai-tenants.php';
+        self::assertFalse(KeyTenantConfig::current()->present());
+        try {
+            file_put_contents($path, '<?php throw new RuntimeException("fixture");');
+            self::assertFalse(KeyTenantConfig::current()->valid());
+            $GLOBALS['security_caps'][2]['manage_options'] = true;
+            $GLOBALS['security_user'] = 2;
+            ob_start();
+            KeyTenantConfig::adminNotice();
+            self::assertStringContainsString('configuration is invalid', (string) ob_get_clean());
+            try {
+                Geweb\AISearch\ProviderFactory::makeForCurrentUser();
+                self::fail('An invalid directory must not select the site key.');
+            } catch (Geweb\AISearch\ConfigurationException $error) {
+                self::assertStringContainsString('Choose an available Gemini key', $error->getMessage());
+            }
+            file_put_contents($path, '<?php return "wrong type";');
+            self::assertFalse(KeyTenantConfig::current()->valid());
+        } finally {
+            unlink($path);
+        }
+    }
+    public function testConfigurationValidatesParentsGroupsDirectoryAndBrokerFields(): void {
+        $good = $this->fixture->config();
+        $tenants = $good->get('tenants');
+        $tenants['leaf']['parent'] = 'missing';
+        self::assertFalse($this->fixture->config(['tenants' => $tenants])->valid());
+        $tenants = $good->get('tenants');
+        $tenants['leaf']['admin_group'] = '*';
+        self::assertFalse($this->fixture->config(['tenants' => $tenants])->valid());
+        $tenants = $good->get('tenants');
+        $tenants['leaf']['label'] = '';
+        self::assertFalse($this->fixture->config(['tenants' => $tenants])->valid());
+        $directory = $good->get('directory');
+        $directory['url'] = 'https://directory.example.test';
+        self::assertFalse($this->fixture->config(['directory' => $directory])->valid());
+        $broker = ['url' => 'https://root.example.test/wp-json/avpvh-ai/v1/broker', 'site' => 'wrong', 'secret_file' => $this->fixture->secretFile];
+        self::assertFalse($this->fixture->config(['broker' => $broker])->valid());
+        $broker['site'] = 'root';
+        self::assertTrue($this->fixture->config(['broker' => $broker])->valid());
+        self::assertFalse($this->fixture->config(['broker_sites' => ['missing' => ['secret_file' => $this->fixture->secretFile]]])->valid());
+    }
+    public function testSubjectRequestsCanBeApprovedWithoutLocalIdGrants(): void {
+        $tree = KeyDirectory::configured($this->fixture->config(), $this->fixture->directory());
+        $controller = new Geweb\AISearch\KeyManagementController($tree);
+        $store = new SharedKeyStore();
+        $key = $store->addKey('Branch', 'tenant:branch', 'fixture-key', 3);
+        $_POST = ['node' => 'tenant:leaf', 'note' => 'Fixture request'];
+        $GLOBALS['security_user'] = 2;
+        try { $controller->ajaxRequest(); } catch (RuntimeException $error) { self::assertSame('JSON success', $error->getMessage()); }
+        $request = (new Geweb\AISearch\KeyAccessRequests())->all()[0];
+        self::assertSame('alice', $request['subject']);
+        $fields = ['request_id' => $request['id'], 'key_id' => $key];
+        $controller->runAdminOperation(3, 'approve', static fn(string $name): string => $fields[$name] ?? '');
+        self::assertSame('subject', $store->grantsOf($key)[0]['type']);
+        self::assertSame('alice', $store->grantsOf($key)[0]['target']);
+        $_POST = [];
+    }
+    public function testDuplicateGroupsAndUnsupportedIdentitiesFailClosed(): void {
+        $source = new LdapTreeSource($this->fixture->config(), $this->fixture->directory());
+        $GLOBALS['security_user_meta'][2]['avpvh_directory_subject'] = 'malformed';
+        self::assertNull($source->identity(2));
+        self::assertSame([], $source->membersOf('ws:board'));
+        self::assertNull($this->fixture->directory()->membersOfGroup('missing'));
+        $this->fixture->entries['cn=duplicate,dc=other'] = $this->fixture->entries['cn=leaf-members,dc=example'];
+        self::assertNull($this->fixture->directory()->groupsOf('uid=alice,dc=example'));
+    }
+
 }

@@ -1,6 +1,9 @@
 <?php
 namespace Geweb\AISearch;
 
+// Exception messages are escaped where the UI presents them.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 defined('ABSPATH') || exit;
 
 /**
@@ -29,6 +32,9 @@ class ProviderFactory {
     public static function makeForCurrentUser(): AIProviderInterface {
         $resolved = (new KeyResolver())->resolve(get_current_user_id());
         self::$lastKeyId = $resolved['key_id'] ?? '';
+        if ($resolved === null && KeyTenantConfig::current()->present()) {
+            throw new ConfigurationException(__('Choose an available Gemini key under "Your Gemini key".', 'avpvh-ai-search'));
+        }
         return $resolved !== null ? new Gemini($resolved['api_key'], new PassageContext()) : new Gemini();
     }
 

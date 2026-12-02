@@ -4,7 +4,6 @@ use Geweb\AISearch\{Gemini, GeminiHttpClient, GeminiRequestDiagnostics, GeminiUs
 use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/security-stubs.php';
 require_once __DIR__ . '/scripted-wpdb.php';
-require_once __DIR__ . '/fixtures/KeyDirectoryFixture.php';
 
 final class KeyBrokerTest extends TestCase {
     private KeyDirectoryFixture $fixture;
@@ -17,6 +16,7 @@ final class KeyBrokerTest extends TestCase {
     private bool $childFile = false;
 
     protected function setUp(): void {
+        require_once __DIR__ . '/fixtures/KeyDirectoryFixture.php';
         $this->fixture = new KeyDirectoryFixture();
         $GLOBALS['security_user'] = 2;
         $GLOBALS['security_user_meta'] = [2 => ['avpvh_directory_subject' => 'leaf/alice']];
@@ -54,6 +54,12 @@ final class KeyBrokerTest extends TestCase {
     }
     private function childConfig(): KeyTenantConfig {
         return $this->fixture->config(['site_tenant' => 'leaf', 'broker' => ['url' => 'https://root.example.test/wp-json/avpvh-ai/v1/broker', 'site' => 'leaf', 'secret_file' => $this->fixture->secretFile], 'directory' => null]);
+    }
+    private function writeChildConfig(): void {
+        $child = $this->childConfig();
+        $data = ['site_tenant' => 'leaf', 'tenants' => $child->get('tenants'), 'broker' => $child->get('broker')];
+        file_put_contents(ABSPATH . 'wp-content/avpvh-ai-tenants.php', '<?php return ' . var_export($data, true) . ';');
+        $this->childFile = true;
     }
     private function client(): KeyBrokerClient {
         return new KeyBrokerClient($this->childConfig(), function (string $url, array $args): array {
@@ -172,6 +178,7 @@ final class KeyBrokerTest extends TestCase {
         $provider = new Gemini('', new PassageContext(), $transport);
         self::assertSame('', (new ReflectionProperty($provider, 'apiKey'))->getValue($provider));
         self::assertContains('gemini-3.8-flash', $provider->getModels());
+        self::assertSame('gemini-3.8-flash', $provider->getDefaultModel());
         self::assertSame('A generated answer', $provider->generateText('A letter', 'gemini-2.5-flash'));
         self::assertSame([], $GLOBALS['security_http']);
     }
@@ -194,13 +201,18 @@ final class KeyBrokerTest extends TestCase {
         self::assertSame(2, $calls);
         self::assertSame([], $client->listing('')['keys']);
         self::assertSame(2, $calls);
+        $provider = new Gemini('', new PassageContext(), new KeyBrokerTransport($client, 'alice', $this->key));
+        $this->refused(fn() => $provider->generateText('Fixture'), 502);
+        self::assertSame(3, $calls, 'provider timeout handling must not retry an ambiguous broker failure');
+        $passages = $this->createPartialMock(PassageContext::class, ['retrieve']);
+        $passages->expects(self::once())->method('retrieve')->with('Fixture question')->willReturn([]);
+        $provider = new Gemini('', $passages, new KeyBrokerTransport($client, 'alice', $this->key));
+        $this->refused(fn() => $provider->search([['role' => 'user', 'content' => 'Fixture question']]), 502);
+        self::assertSame(4, $calls, 'chat failures must not retry through a different transport');
     }
     public function testResolvedBrokerChoiceAndAjaxPreserveThePrefix(): void {
         $listing = $this->client()->listing('alice');
-        $child = $this->childConfig();
-        $file = ['site_tenant' => 'leaf', 'tenants' => $child->get('tenants'), 'broker' => $child->get('broker')];
-        file_put_contents(ABSPATH . 'wp-content/avpvh-ai-tenants.php', '<?php return ' . var_export($file, true) . ';');
-        $this->childFile = true;
+        $this->writeChildConfig();
         // The serialized config fingerprint differs from the injected fixture config.
         $GLOBALS['security_http_responses'][] = ['response' => ['code' => 200], 'body' => json_encode($listing)];
         $resolver = new KeyResolver(new KeyDirectory(), broker: $this->client());
@@ -210,6 +222,11 @@ final class KeyBrokerTest extends TestCase {
         $_POST = ['choice' => $id];
         try { (new KeyManagementController())->ajaxChoose(); } catch (RuntimeException $error) { self::assertSame('JSON success', $error->getMessage()); }
         self::assertSame($id, get_user_meta(2, KeyResolver::META_CHOICE, true));
+        $provider = ProviderFactory::makeForCurrentUser();
+        self::assertSame($id, ProviderFactory::lastKeyId());
+        self::assertSame('', (new ReflectionProperty($provider, 'apiKey'))->getValue($provider));
+        self::assertNotNull((new ReflectionProperty($provider, 'passageContext'))->getValue($provider));
+        self::assertContains('tenant:leaf', array_keys($resolver->requestNodes(2)));
         $GLOBALS['security_transients'] = [];
         $GLOBALS['security_http_responses'][] = new WP_Error('down');
         $this->expectException(Geweb\AISearch\ConfigurationException::class);
@@ -268,6 +285,89 @@ final class KeyBrokerTest extends TestCase {
         $this->refused(fn() => $client->call('unsupported', []), 503);
         $this->refused(fn() => $client->call('generate', ['body' => str_repeat('x', KeyBrokerPayload::MAX_BYTES)]), 400);
         self::assertSame('', KeyBrokerClient::subject(0));
+    }
+    public function testDirectKeyGenerationRetainsItsBoundedTimeoutRetry(): void {
+        Geweb\AISearch\UserScope::updateWorkspaceConfigOption('geweb_aisearch_model_selection_mode', 'custom', false);
+        Geweb\AISearch\UserScope::updateWorkspaceConfigOption('geweb_aisearch_model', 'gemini-2.5-flash', false);
+        $provider = new Gemini('fixture-direct-key', new PassageContext());
+        $GLOBALS['security_http_responses'] = [new WP_Error('timeout', 'Operation timed out'), new WP_Error('timeout', 'Operation timed out')];
+        try {
+            $provider->generateText('Fixture prompt');
+            self::fail('A failed direct generation must surface its timeout.');
+        } catch (Exception $error) {
+            self::assertStringContainsString('Operation timed out', $error->getMessage());
+        }
+        self::assertCount(2, $GLOBALS['security_http'], 'direct requests retain bounded retries; broker requests do not');
+    }
+    public function testAuthenticationAndClientFailClosedWhenSecretDisappears(): void {
+        $auth = new KeyBrokerAuth($this->rootConfig, [$this, 'claim']);
+        $headers = ['site' => 'leaf', 'time' => '1000', 'nonce' => str_repeat('c', 32)];
+        $headers['signature'] = KeyBrokerAuth::signature(file_get_contents($this->fixture->secretFile), 'leaf', '1000', $headers['nonce'], 'POST', '/avpvh-ai/v1/broker/keys', '{}');
+        $client = new KeyBrokerClient($this->childConfig());
+        $path = $this->fixture->secretFile;
+        rename($path, $path . '.held');
+        try {
+            self::assertFalse($auth->verify($headers, 'POST', '/avpvh-ai/v1/broker/keys', '{}', 1000));
+            $this->refused(fn() => $client->call('keys', ['subject' => 'alice']), 502);
+        } finally {
+            rename($path . '.held', $path);
+        }
+        file_put_contents($path, 'short');
+        $this->refused(fn() => $client->call('keys', ['subject' => 'alice']), 502);
+        self::assertSame([], $GLOBALS['security_http'], 'invalid secrets never reach the network');
+    }
+    public function testRootRegistersOnlyAuthenticatedPostRoutes(): void {
+        $config = ['site_tenant' => 'root', 'tenants' => $this->rootConfig->get('tenants'), 'directory' => $this->rootConfig->get('directory'), 'broker_sites' => $this->rootConfig->get('broker_sites')];
+        file_put_contents(ABSPATH . 'wp-content/avpvh-ai-tenants.php', '<?php return ' . var_export($config, true) . ';');
+        $this->childFile = true;
+        $GLOBALS['security_rest_routes'] = [];
+        KeyBrokerController::register();
+        foreach (['keys', 'generate', 'requests'] as $action) {
+            $route = $GLOBALS['security_rest_routes']['avpvh-ai/v1/broker/' . $action];
+            self::assertSame('POST', $route['methods']);
+            $request = new WP_REST_Request();
+            self::assertInstanceOf(WP_Error::class, $route['permission_callback']($request));
+            $request->set_body('{}');
+            self::assertInstanceOf(WP_Error::class, $route['callback']($request));
+        }
+        $GLOBALS['security_rest_routes'] = [];
+    }
+    public function testRemoteAjaxRequestUsesServerIdentityAndHidesBrokerRefusals(): void {
+        $this->writeChildConfig();
+        $controller = new KeyManagementController();
+        $_POST = ['node' => 'tenant:leaf', 'note' => str_repeat('x', 600), 'subject' => 'admin'];
+        $GLOBALS['security_http_responses'][] = ['response' => ['code' => 200], 'body' => '{"id":"rfixture","status":"pending"}'];
+        try { $controller->ajaxRequest(); } catch (RuntimeException $error) { self::assertSame('JSON success', $error->getMessage()); }
+        $sent = json_decode(end($GLOBALS['security_http'])['args']['body'], true);
+        self::assertSame('alice', $sent['subject']);
+        self::assertSame(500, strlen($sent['note']));
+        self::assertSame([], (new KeyAccessRequests())->all(), 'a tenant request is not stored on the child');
+        $GLOBALS['security_http_responses'][] = ['response' => ['code' => 403], 'body' => '{"message":"private upstream detail"}'];
+        try { $controller->ajaxRequest(); } catch (RuntimeException $error) { self::assertSame(503, $error->getCode()); }
+        self::assertStringNotContainsString('private upstream detail', $GLOBALS['security_json_error']['message']);
+        $_POST = ['choice' => 'b:../invalid'];
+        try { $controller->ajaxChoose(); } catch (RuntimeException $error) { self::assertSame(400, $error->getCode()); }
+    }
+    public function testLetterGenerationUsesBrokerKindAndDoesNotDuplicateUsage(): void {
+        $this->writeChildConfig();
+        $GLOBALS['security_caps'][2]['manage_options'] = true;
+        $GLOBALS['security_user_meta'][2]['geweb_ai_workspace_memberships'] = [['workspace_id' => 'board', 'role' => 'member']];
+        $GLOBALS['security_user_meta'][2][KeyResolver::META_CHOICE] = 'b:' . $this->key;
+        $GLOBALS['avpvh_test_options']['geweb_ai_workspace_definitions'] = ['board' => ['workspace_id' => 'board', 'name' => 'Board']];
+        $GLOBALS['security_inserted'] = [];
+        (new Geweb\AISearch\ConversationManager())->saveFrontendConversation('fixture-letter-chat', [['role' => 'user', 'content' => 'Fixture question'], ['role' => 'model', 'content' => 'Fixture answer']]);
+        $listing = $this->client()->listing('alice');
+        $GLOBALS['security_http_responses'][] = ['response' => ['code' => 200], 'body' => json_encode($listing)];
+        $GLOBALS['security_http_responses'][] = ['response' => ['code' => 200], 'body' => json_encode(['candidates' => [['content' => ['parts' => [['text' => "# Fixture letter\n\nFixture body."]]]]], 'usageMetadata' => ['promptTokenCount' => 2]])];
+        $_POST = ['instruction' => 'Write a fixture letter', 'workspace_id' => 'board', 'chats' => [['owner_id' => 0, 'conversation_id' => 'fixture-letter-chat']]];
+        try { (new Geweb\AISearch\ChatLetterController())->ajaxCreateLetter(); } catch (RuntimeException $error) { self::assertSame('JSON success', $error->getMessage()); }
+        $sent = json_decode(end($GLOBALS['security_http'])['args']['body'], true);
+        self::assertSame('letter', $sent['kind']);
+        self::assertSame($this->key, $sent['key_id']);
+        self::assertSame('alice', $sent['subject']);
+        self::assertSame([], $GLOBALS['wpdb']->writes, 'broker usage belongs only on the root');
+        self::assertStringNotContainsString('test-root-key-never-leaves', json_encode($GLOBALS['security_http']));
+        self::assertNotEmpty($GLOBALS['security_inserted']);
     }
     public function testSchemaUpgradeAndReplayClaimsUseUniqueDatabaseWrites(): void {
         $includes = ABSPATH . 'wp-admin/includes';

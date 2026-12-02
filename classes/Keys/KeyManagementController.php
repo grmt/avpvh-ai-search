@@ -213,7 +213,6 @@ class KeyManagementController {
         $broker = KeyBrokerClient::current();
         if ($userId > 0 && $broker !== null && str_starts_with($node, 'tenant:')) {
             $this->requestBroker($broker, $userId, $node);
-            return;
         }
         if ($userId <= 0 || !in_array($node, $this->directory->memberNodes($userId), true)) {
             wp_send_json_error(['message' => __('You can only ask in a group you belong to.', 'avpvh-ai-search')], 403);
@@ -223,7 +222,7 @@ class KeyManagementController {
         $this->requests->add($userId, $node, $note, $identity['subject'] ?? '');
         wp_send_json_success(['message' => __('Your request was sent to the group admins.', 'avpvh-ai-search')]);
     }
-    private function requestBroker(KeyBrokerClient $broker, int $userId, string $node): void {
+    private function requestBroker(KeyBrokerClient $broker, int $userId, string $node): never {
         $note = isset($_POST['note']) && is_string($_POST['note']) ? sanitize_textarea_field(wp_unslash($_POST['note'])) : '';
         try {
             $broker->call('requests', ['subject' => KeyBrokerClient::subject($userId), 'node' => $node, 'note' => mb_substr($note, 0, 500)]);

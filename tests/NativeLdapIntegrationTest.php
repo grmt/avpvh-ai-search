@@ -15,6 +15,7 @@ final class NativeLdapIntegrationTest extends TestCase {
         if (!$url || !extension_loaded('ldap')) {
             self::markTestSkipped('Set AI_TEST_LDAP_URL and load ext-ldap for the disposable LDAP fixture.');
         }
+        require_once __DIR__ . '/fixtures/NativeLdapReadFault.php';
         $this->connection = ldap_connect($url);
         ldap_set_option($this->connection, LDAP_OPT_PROTOCOL_VERSION, 3);
         ldap_set_option($this->connection, LDAP_OPT_NETWORK_TIMEOUT, 3);
@@ -32,6 +33,7 @@ final class NativeLdapIntegrationTest extends TestCase {
         $this->added[] = $dn;
     }
     protected function tearDown(): void {
+        unset($GLOBALS['test_native_ldap_entries_fault']);
         if ($this->connection !== null) {
             foreach (array_reverse($this->added) as $dn) { ldap_delete($this->connection, $dn); }
             ldap_unbind($this->connection);
@@ -52,4 +54,24 @@ final class NativeLdapIntegrationTest extends TestCase {
         self::assertNull($refused->search(self::BASE, '(objectClass=*)', ['cn']));
         self::assertNull($refused->search(self::BASE, '(objectClass=*)', ['cn']));
     }
+    public function testInvalidConnectionAndRemovedSecretFailClosedWithoutRetry(): void {
+        $config = ['url' => 'invalid://fixture', 'bind_dn' => 'cn=admin,dc=example,dc=test', 'bind_password_file' => $this->secretFile];
+        $invalid = new NativeLdapAdapter($config);
+        self::assertNull(@$invalid->search(self::BASE, '(objectClass=*)', ['cn']));
+        $config['url'] = getenv('AI_TEST_LDAP_URL');
+        $config['bind_password_file'] .= '.removed';
+        $missingSecret = new NativeLdapAdapter($config);
+        self::assertNull($missingSecret->search(self::BASE, '(objectClass=*)', ['cn']));
+        self::assertNull($missingSecret->search(self::BASE, '(objectClass=*)', ['cn']));
+    }
+    public function testNativeDecodeFailuresReturnNoRowsAndReleaseTheResult(): void {
+        $adapter = new NativeLdapAdapter(['url' => getenv('AI_TEST_LDAP_URL'), 'bind_dn' => 'cn=admin,dc=example,dc=test', 'bind_password_file' => $this->secretFile]);
+        foreach (['false', 'throw'] as $fault) {
+            $GLOBALS['test_native_ldap_entries_fault'] = $fault;
+            self::assertNull($adapter->search(self::BASE, '(objectClass=inetOrgPerson)', ['uid']));
+            unset($GLOBALS['test_native_ldap_entries_fault']);
+            self::assertCount(2, $adapter->search(self::BASE, '(objectClass=inetOrgPerson)', ['uid']), 'a failed decode must leave the connection usable');
+        }
+    }
+
 }

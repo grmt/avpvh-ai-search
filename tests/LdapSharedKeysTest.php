@@ -3,11 +3,11 @@ declare(strict_types=1);
 use Geweb\AISearch\{KeyDirectory, KeyTenantConfig, KeyResolver, LdapDirectory, LdapTreeSource, SharedKeyStore};
 use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/security-stubs.php';
-require_once __DIR__ . '/fixtures/KeyDirectoryFixture.php';
 
 final class LdapSharedKeysTest extends TestCase {
     private KeyDirectoryFixture $fixture;
     protected function setUp(): void {
+        require_once __DIR__ . '/fixtures/KeyDirectoryFixture.php';
         $this->fixture = new KeyDirectoryFixture();
         $GLOBALS['security_user_meta'] = [2 => ['avpvh_directory_subject' => 'leaf/alice'], 3 => ['avpvh_directory_subject' => 'branch/admin']];
         $GLOBALS['security_users'] = [new WP_User(2, 'Alice'), new WP_User(3, 'Admin')];

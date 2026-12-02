@@ -99,14 +99,20 @@ if (!function_exists('wp_send_json_success')) { function wp_send_json_success($d
 
 if (!class_exists('WP_User')) {
     class WP_User {
+        public string $user_email = '';
         public function __construct(public int $ID = 0, public string $display_name = '') {}
     }
 }
-if (!function_exists('get_userdata')) { function get_userdata(int $id) { return $id > 0 ? new WP_User($id, 'User ' . $id) : false; } }
+if (!function_exists('get_userdata')) { function get_userdata(int $id) {
+    if ($id <= 0) { return false; }
+    $user = new WP_User($id, 'User ' . $id);
+    $user->user_email = $GLOBALS['security_user_emails'][$id] ?? '';
+    return $user;
+} }
 if (!function_exists('get_locale')) { function get_locale(): string { return $GLOBALS['security_locale'] ?? 'en_US'; } }
 if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return ($GLOBALS['security_the_id'] ?? 0) > 0 || ($GLOBALS['security_queried'] ?? 0) > 0; } }
 if (!function_exists('do_action')) { function do_action(string $hook, ...$args): void { $GLOBALS['security_actions_done'][] = [$hook, $args]; } }
-if (!function_exists('add_action')) { function add_action(string $hook, $callback, int $priority = 10, int $args = 1): void { $GLOBALS['security_actions'][$hook] = $callback; } }
+if (!function_exists('add_action')) { function add_action(string $hook, $callback, int $priority = 10, int $args = 1): void { $GLOBALS['security_actions'][$hook] = $callback; $GLOBALS['security_action_callbacks'][$hook][] = $callback; } }
 class WP_REST_Request {
     private string $method = 'GET';
     private string $route = '';
@@ -161,4 +167,11 @@ class SecurityTestWpdb extends AvpvhTestWpdb {
 
 if (!function_exists('dbDelta')) {
     function dbDelta(string $sql): array { $GLOBALS['security_schema_queries'][] = $sql; $GLOBALS['wpdb']->queries[] = 'dbDelta ' . $sql; return []; }
+}
+
+if (!function_exists('register_rest_route')) {
+    function register_rest_route(string $namespace, string $route, array $args, bool $override = false): bool {
+        $GLOBALS['security_rest_routes'][$namespace . $route] = $args;
+        return true;
+    }
 }

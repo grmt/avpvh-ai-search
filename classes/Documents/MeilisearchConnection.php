@@ -52,7 +52,12 @@ class MeilisearchConnection {
         return $decoded;
     }
 
-    public function waitForTask(int $taskUid): void {
+    /**
+     * Wait until Meilisearch has run a task. With $allowIndexNotFound a task
+     * that failed because its index does not exist counts as done: deleting
+     * an index that is not there yet is accepted first and fails later.
+     */
+    public function waitForTask(int $taskUid, bool $allowIndexNotFound = false): void {
         if ($taskUid <= 0) {
             throw new MeilisearchException('Meilisearch did not return a task identifier.');
         }
@@ -60,6 +65,9 @@ class MeilisearchConnection {
             $task = $this->request('GET', '/tasks/' . $taskUid, null, true);
             $status = (string) ($task['status'] ?? '');
             if ($status === 'succeeded') {
+                return;
+            }
+            if ($allowIndexNotFound && $status === 'failed' && (string) ($task['error']['code'] ?? '') === 'index_not_found') {
                 return;
             }
             if ($status === 'failed' || $status === 'canceled') {

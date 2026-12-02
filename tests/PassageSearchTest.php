@@ -1,13 +1,23 @@
 <?php
 declare(strict_types=1);
 
-use Geweb\AISearch\{ChatArchiveRepository, ChatMeilisearchService, FrontendAiContext, FrontendAiWorkspaceController, MeilisearchException, MarkdownCacheStore, MeilisearchConnection, PassageChunker, PassageIndex, PassageIndexAdminController, ReferencedDocumentMarkdownCacheStore};
+use Geweb\AISearch\{ChatArchiveRepository, PassageResult, ChatMeilisearchService, FrontendAiContext, FrontendAiWorkspaceController, MeilisearchException, MarkdownCacheStore, MeilisearchConnection, PassageChunker, PassageIndex, PassageIndexAdminController, ReferencedDocumentMarkdownCacheStore};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/security-stubs.php';
 require_once __DIR__ . '/scripted-wpdb.php';
 
 if (!function_exists('wp_kses')) { function wp_kses(string $content, array $allowed): string { return strip_tags($content, array_keys($allowed)); } }
+if (!function_exists('get_query_var')) { function get_query_var(string $name, $default = '') { return $default; } }
+if (!function_exists('wp_enqueue_script')) { function wp_enqueue_script(string $handle, string $src = '', array $deps = [], $ver = false, $args = []): void { $GLOBALS['passage_test_scripts'][$handle] = $src; } }
+if (!function_exists('wp_enqueue_style')) { function wp_enqueue_style(string $handle, string $src = '', array $deps = [], $ver = false): void {} }
+if (!function_exists('wp_localize_script')) { function wp_localize_script(string $handle, string $name, array $data): bool { return true; } }
+if (!function_exists('wp_create_nonce')) { function wp_create_nonce($action = -1): string { return 'nonce'; } }
+if (!function_exists('is_admin')) { function is_admin(): bool { return false; } }
+if (!function_exists('get_locale')) { function get_locale(): string { return 'nl_NL'; } }
+if (!function_exists('is_page')) { function is_page($page = ''): bool { return false; } }
+if (!defined('AVPVH_SRCH_URL')) { define('AVPVH_SRCH_URL', 'https://example.test/wp-content/plugins/avpvh-ai-search/'); }
+if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return false; } }
 
 /** Records requests and answers from a script instead of calling Meilisearch. */
 final class FakeMeilisearchConnection extends MeilisearchConnection {
@@ -30,7 +40,7 @@ final class FakeMeilisearchConnection extends MeilisearchConnection {
         return ['taskUid' => 1];
     }
 
-    public function waitForTask(int $taskUid): void {}
+    public function waitForTask(int $taskUid, bool $allowIndexNotFound = false): void {}
 
     /** @return array<int,array{0:string,1:string,2:mixed,3:bool}> */
     public function callsTo(string $pattern): array {
@@ -139,7 +149,7 @@ final class PassageSearchTest extends TestCase {
         $GLOBALS['security_posts'][11] = $hidden;
         $this->meili->responses['#^POST /indexes/avpvh_passages/search$#'] = ['hits' => [
             ['title' => 'Vonnis', 'url' => 'https://example.test/vonnis/', 'heading_path' => 'Vonnis › Rente', 'source_type' => 'post', 'post_ids' => [10],
-                '_formatted' => ['content' => "De wettelijke \u{E000}rente\u{E001} <b>loopt</b> & meer"]],
+                '_formatted' => ['content' => "De wettelijke \u{E000}rente\u{E001} <b>loopt</b> & meer", 'heading_path' => "Vonnis › \u{E000}Rente\u{E001}"]],
             ['title' => 'Concept', 'url' => 'https://example.test/concept/', 'source_type' => 'post', 'post_ids' => [11], '_formatted' => ['content' => 'x']],
             ['title' => 'Verzoek', 'url' => 'https://example.test/wp-content/uploads/verzoek.pdf', 'source_type' => 'file', 'post_ids' => [],
                 '_formatted' => ['content' => "De \u{E000}rente\u{E001} is 8%"]],
@@ -152,8 +162,10 @@ final class PassageSearchTest extends TestCase {
         self::assertSame('workspace_ids IN ["public","board"]', $request[2]['filter']);
         self::assertCount(2, $results);
         self::assertSame('De wettelijke <mark>rente</mark> loopt &amp; meer', $results[0]['snippet_html']);
-        self::assertStringContainsString('geweb_ai_match=rente', $results[0]['url']);
-        self::assertSame('https://example.test/wp-content/uploads/verzoek.pdf#search=De%20rente%20is%208%25', $results[1]['url']);
+        self::assertSame('Vonnis › <mark>Rente</mark>', $results[0]['heading_html'], 'a match in the heading is marked too');
+        self::assertSame('https://example.test/vonnis/?geweb_ai_find=rente', $results[0]['url']);
+        self::assertSame('https://example.test/wp-content/uploads/verzoek.pdf#search=rente', $results[1]['url']);
+        self::assertSame('', $results[1]['heading_html']);
 
         $GLOBALS['security_caps'][1]['manage_options'] = true;
         $this->index()->search('rente');
@@ -279,6 +291,10 @@ final class PassageSearchTest extends TestCase {
         ];
         $connection = new MeilisearchConnection();
         $connection->waitForTask(3);
+        // Deleting an index that does not exist yet is accepted, then fails: that is fine.
+        $GLOBALS['security_http_responses'][] = self::httpResponse(200, ['status' => 'failed', 'error' => ['code' => 'index_not_found']]);
+        array_unshift($GLOBALS['security_http_responses'], array_pop($GLOBALS['security_http_responses']));
+        $connection->waitForTask(5, true);
         try {
             $connection->waitForTask(4);
             self::fail('A failed task must be reported.');
@@ -313,12 +329,12 @@ final class PassageSearchTest extends TestCase {
         $render = new ReflectionMethod($controller, 'renderPassageResults');
         ob_start();
         $render->invoke($controller, [
-            ['title' => 'Vonnis <x>', 'url' => 'https://example.test/vonnis/?geweb_ai_match=rente', 'heading_path' => 'Vonnis › Rente', 'snippet_html' => 'De <mark>rente</mark><script>x</script>', 'source_type' => 'post'],
-            ['title' => 'Verzoek', 'url' => 'https://example.test/v.pdf', 'heading_path' => '', 'snippet_html' => 'tekst', 'source_type' => 'file'],
+            ['title' => 'Vonnis <x>', 'url' => 'https://example.test/vonnis/?geweb_ai_find=rente', 'heading_path' => 'Vonnis › Rente', 'heading_html' => 'Vonnis › <mark>Rente</mark><b>!</b>', 'snippet_html' => 'De <mark>rente</mark><script>x</script>', 'source_type' => 'post'],
+            ['title' => 'Verzoek', 'url' => 'https://example.test/v.pdf', 'heading_path' => '', 'heading_html' => '', 'snippet_html' => 'tekst', 'source_type' => 'file'],
         ]);
         $html = (string) ob_get_clean();
         self::assertStringContainsString('Vonnis &lt;x&gt;', $html);
-        self::assertStringContainsString('<div class="geweb-ai-passage-heading">Vonnis › Rente</div>', $html);
+        self::assertStringContainsString('<div class="geweb-ai-passage-heading">Vonnis › <mark>Rente</mark>!</div>', $html);
         self::assertStringContainsString('De <mark>rente</mark>x', $html);
         self::assertStringContainsString('target="_blank"', $html);
         self::assertSame(1, substr_count($html, 'geweb-ai-passage-heading'));
@@ -475,5 +491,83 @@ final class PassageSearchTest extends TestCase {
         $GLOBALS['security_http_responses'] = [new WP_Error('http_request_failed', 'Could not resolve host')];
         $this->expectExceptionMessage('Could not resolve host');
         (new MeilisearchConnection())->request('POST', '/indexes/x/search', [], false);
+    }
+
+    public function testWholeWordsAndPhrasesAreQuotedForMeilisearch(): void {
+        self::assertSame('wettelijke rente', PassageResult::meilisearchQuery('wettelijke rente', PassageIndex::MODE_SIMILAR));
+        self::assertSame('"wettelijke" "rente"', PassageResult::meilisearchQuery('wettelijke rente', PassageIndex::MODE_WORDS));
+        self::assertSame('"wettelijke rente"', PassageResult::meilisearchQuery('wettelijke rente', PassageIndex::MODE_PHRASE));
+
+        $GLOBALS['security_caps'][1]['manage_options'] = true;
+        $GLOBALS['security_post_meta'][10] = ['workspace_id' => ''];
+        $this->meili->responses['#/search$#'] = ['hits' => [
+            ['title' => 'Vonnis', 'url' => 'https://example.test/vonnis/', 'source_type' => 'post', 'post_ids' => [10], '_formatted' => ['content' => 'x']],
+        ]];
+        $results = $this->index()->search('wettelijke "rente"', 20, PassageIndex::MODE_PHRASE);
+        self::assertSame('"wettelijke rente"', $this->meili->callsTo('#/search$#')[0][2]['q'], 'quotes typed by the user cannot break the phrase');
+        self::assertSame('https://example.test/vonnis/?geweb_ai_find=wettelijke%20rente&geweb_ai_find_mode=phrase', $results[0]['url']);
+    }
+
+    public function testSearchModeMenuShowsTheChosenMode(): void {
+        $_GET = ['geweb_ai_search_mode' => 'phrase'];
+        $controller = (new ReflectionClass(FrontendAiWorkspaceController::class))->newInstanceWithoutConstructor();
+        ob_start();
+        (new ReflectionMethod($controller, 'renderSearchModeSelect'))->invoke($controller);
+        $html = (string) ob_get_clean();
+        $_GET = [];
+        self::assertStringContainsString('name="geweb_ai_search_mode"', $html);
+        self::assertSame(3, substr_count($html, '<option '));
+        self::assertMatchesRegularExpression('/value="phrase" selected=\'selected\'>Exact phrase</', $html);
+        self::assertStringNotContainsString("value=\"\" selected", $html);
+    }
+
+    public function testSearchModeIsReadFromTheRequest(): void {
+        foreach (['word' => 'word', 'phrase' => 'phrase', 'other' => '', '' => ''] as $requested => $expected) {
+            $_GET = ['geweb_ai_search_mode' => $requested];
+            self::assertSame($expected, FrontendAiContext::getRequestedSearchMode());
+        }
+        $_GET = [];
+        self::assertSame('', FrontendAiContext::getRequestedSearchMode());
+    }
+
+    public function testSearchPanelOffersTheMatchMenuAndShowsPassages(): void {
+        $_GET = ['geweb_ai_search' => 'rente', 'geweb_ai_search_mode' => 'word'];
+        $GLOBALS['security_caps'][1]['manage_options'] = true;
+        $GLOBALS['security_post_meta'][10] = ['workspace_id' => ''];
+        $this->workspacePage();
+        $this->meili->responses['#/search$#'] = ['hits' => [
+            ['title' => 'Vonnis', 'url' => 'https://example.test/vonnis/', 'heading_path' => 'Rente', 'source_type' => 'post', 'post_ids' => [10],
+                '_formatted' => ['content' => "De \u{E000}rente\u{E001}", 'heading_path' => "\u{E000}Rente\u{E001}"]],
+        ]];
+        $controller = (new ReflectionClass(FrontendAiWorkspaceController::class))->newInstanceWithoutConstructor();
+        (new ReflectionProperty($controller, 'passageIndex'))->setValue($controller, $this->index());
+
+        ob_start();
+        (new ReflectionMethod($controller, 'renderFrontendAiSearchResultsPanel'))->invoke($controller);
+        $html = (string) ob_get_clean();
+        $_GET = [];
+
+        self::assertSame('"rente"', $this->meili->callsTo('#/search$#')[0][2]['q'], 'the chosen mode reaches Meilisearch');
+        self::assertMatchesRegularExpression('/value="word" selected=\'selected\'>Whole words</', $html);
+        self::assertStringContainsString('<div class="geweb-ai-passage-heading"><mark>Rente</mark></div>', $html);
+        self::assertStringContainsString('geweb_ai_find_mode=word', $html);
+    }
+
+    public function testEveryPageLoadsTheScriptThatMarksTheSearchTerm(): void {
+        $GLOBALS['security_user'] = 0;
+        $GLOBALS['passage_test_scripts'] = [];
+        $this->workspacePage();
+        $controller = new FrontendAiWorkspaceController(static fn(): string => '', static fn(): array => [], static fn(): array => []);
+        $controller->enqueueScripts();
+        self::assertStringEndsWith('assets/js/ai-page-find.js', $GLOBALS['passage_test_scripts']['geweb-ai-search-page-find'] ?? '');
+    }
+
+    /** The page the AI workspace lives on, so no page has to be created. */
+    private function workspacePage(): void {
+        $page = new WP_Post();
+        $page->ID = 12;
+        $page->post_type = 'page';
+        $GLOBALS['security_posts'][12] = $page;
+        $GLOBALS['avpvh_test_options']['geweb_aisearch_frontend_ai_page_id'] = 12;
     }
 }

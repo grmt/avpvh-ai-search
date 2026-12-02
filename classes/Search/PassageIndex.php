@@ -20,8 +20,10 @@ class PassageIndex {
     private const SETTINGS_VERSION = '1';
     private const PUBLIC_SCOPE = 'public';
     private const REBUILD_BATCH = 25;
-    private const MARK_START = "\u{E000}";
-    private const MARK_END = "\u{E001}";
+    /** Search modes: similar words (typos and word beginnings), whole words, or the exact phrase. */
+    public const MODE_SIMILAR = PassageResult::MODE_SIMILAR;
+    public const MODE_WORDS = PassageResult::MODE_WORDS;
+    public const MODE_PHRASE = PassageResult::MODE_PHRASE;
 
     private MeilisearchConnection $connection;
     private WorkspaceMembershipService $memberships;
@@ -131,7 +133,7 @@ class PassageIndex {
         if ($phase === 'start') {
             $deleted = $this->connection->request('DELETE', self::INDEX_PATH, null, true, true);
             if (is_array($deleted)) {
-                $this->connection->waitForTask((int) ($deleted['taskUid'] ?? 0));
+                $this->connection->waitForTask((int) ($deleted['taskUid'] ?? 0), true);
             }
             delete_option(self::OPTION_SETTINGS);
             $this->ensureSettings();
@@ -185,22 +187,22 @@ class PassageIndex {
      * Passages for a query that the current user may read; null when the
      * index cannot be searched (not configured, unreachable, no access).
      *
-     * @return array<int,array{title:string,url:string,heading_path:string,snippet_html:string,source_type:string}>|null
+     * @return array<int,array{title:string,url:string,heading_path:string,heading_html:string,snippet_html:string,source_type:string}>|null
      */
-    public function search(string $query, int $limit = 20): ?array {
-        $query = trim($query);
+    public function search(string $query, int $limit = 20, string $mode = self::MODE_SIMILAR): ?array {
+        $query = trim((string) preg_replace('/[\s"]+/u', ' ', mb_substr($query, 0, 200)));
         if ($query === '' || !MeilisearchConnection::isConfigured()) {
             return null;
         }
         $body = [
-            'q' => mb_substr($query, 0, 200),
+            'q' => PassageResult::meilisearchQuery($query, $mode),
             'limit' => $limit * 3,
             'attributesToRetrieve' => ['title', 'url', 'heading_path', 'source_type', 'post_ids'],
             'attributesToCrop' => ['content'],
             'cropLength' => 40,
-            'attributesToHighlight' => ['content'],
-            'highlightPreTag' => self::MARK_START,
-            'highlightPostTag' => self::MARK_END,
+            'attributesToHighlight' => ['content', 'heading_path'],
+            'highlightPreTag' => PassageResult::MARK_START,
+            'highlightPostTag' => PassageResult::MARK_END,
         ];
         if (!current_user_can('manage_options')) {
             $scopes = array_merge([self::PUBLIC_SCOPE], $this->memberships->getUserWorkspaceIds(get_current_user_id()));
@@ -217,7 +219,7 @@ class PassageIndex {
         $results = [];
         foreach ((array) ($response['hits'] ?? []) as $hit) {
             if (is_array($hit) && self::currentUserCanReadHit($hit)) {
-                $results[] = self::formatHit($hit, $query);
+                $results[] = PassageResult::fromHit($hit, $query, $mode);
             }
             if (count($results) >= $limit) {
                 break;
@@ -277,27 +279,6 @@ class PassageIndex {
             }
         }
         return false;
-    }
-
-    /**
-     * @param array<string,mixed> $hit
-     * @return array{title:string,url:string,heading_path:string,snippet_html:string,source_type:string}
-     */
-    private static function formatHit(array $hit, string $query): array {
-        $snippet = (string) ($hit['_formatted']['content'] ?? '');
-        $snippetHtml = str_replace([self::MARK_START, self::MARK_END], ['<mark>', '</mark>'], esc_html(wp_strip_all_tags($snippet)));
-        $sourceType = (string) ($hit['source_type'] ?? '');
-        $url = (string) ($hit['url'] ?? '');
-        $plain = str_replace([self::MARK_START, self::MARK_END], '', $snippet);
-        return [
-            'title' => (string) ($hit['title'] ?? ''),
-            'url' => $sourceType === 'post'
-                ? add_query_arg('geweb_ai_match', rawurlencode(mb_substr($query, 0, 80)), $url)
-                : ChatLetterComposer::passageUrl(['title' => '', 'url' => $url, 'text' => trim($plain, " .…\t\n")]),
-            'heading_path' => (string) ($hit['heading_path'] ?? ''),
-            'snippet_html' => $snippetHtml,
-            'source_type' => $sourceType,
-        ];
     }
 
     private static function isPublic(\WP_Post $post): bool {

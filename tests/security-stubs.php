@@ -62,7 +62,8 @@ function wp_remote_retrieve_body(array $response): string { return $response['bo
 function wp_update_post(array $payload, bool $error = false): int { return $payload['ID']; }
 if (!class_exists('WP_Error')) {
     class WP_Error {
-        public function __construct(private string $code = '', private string $message = '') {}
+        public function __construct(private string $code = '', private string $message = '', private array $data = []) {}
+        public function get_error_data(): array { return $this->data; }
         public function get_error_message(): string { return $this->message; }
     }
 }
@@ -107,12 +108,24 @@ if (!function_exists('is_singular')) { function is_singular($types = ''): bool {
 if (!function_exists('do_action')) { function do_action(string $hook, ...$args): void { $GLOBALS['security_actions_done'][] = [$hook, $args]; } }
 if (!function_exists('add_action')) { function add_action(string $hook, $callback, int $priority = 10, int $args = 1): void { $GLOBALS['security_actions'][$hook] = $callback; } }
 class WP_REST_Request {
+    private string $method = 'GET';
+    private string $route = '';
+    private string $body = '';
+    private array $headers = [];
     public function __construct(private array $params = []) {}
+    public function set_method(string $method): void { $this->method = $method; }
+    public function get_method(): string { return $this->method; }
+    public function set_route(string $route): void { $this->route = $route; }
+    public function get_route(): string { return $this->route; }
+    public function set_body(string $body): void { $this->body = $body; }
+    public function get_body(): string { return $this->body; }
+    public function set_header(string $name, string $value): void { $this->headers[strtolower($name)] = $value; }
+    public function get_header(string $name): string { return $this->headers[strtolower($name)] ?? ''; }
     public function get_param(string $name) { return $this->params[$name] ?? null; }
     public function has_param(string $name): bool { return array_key_exists($name, $this->params); }
 }
 class WP_REST_Response {
-    public function __construct(public array $data, public int $status) {}
+    public function __construct(public array $data, public int $status = 200) {}
 }
 class SecurityTestWpdb extends AvpvhTestWpdb {
     public string $postmeta = 'wp_postmeta';
@@ -144,4 +157,8 @@ class SecurityTestWpdb extends AvpvhTestWpdb {
         update_option($match[1], $count + 1, false);
         return 1;
     }
+}
+
+if (!function_exists('dbDelta')) {
+    function dbDelta(string $sql): array { $GLOBALS['security_schema_queries'][] = $sql; $GLOBALS['wpdb']->queries[] = 'dbDelta ' . $sql; return []; }
 }

@@ -69,6 +69,8 @@ class KeyDirectory {
             $directory = $settings->get('directory');
             if (is_array($directory)) {
                 $sources[] = new LdapTreeSource($settings, $ldap ?? new LdapDirectory(new NativeLdapAdapter($directory), $directory['base_dn']));
+            } elseif ($settings->get('broker') !== null) {
+                $sources[] = new TenantMapKeyTreeSource($settings->get('tenants'));
             }
         }
         $sources[] = new WorkspaceKeyTreeSource($sources !== [] ? $parent : '');

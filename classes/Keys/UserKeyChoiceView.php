@@ -14,7 +14,7 @@ class UserKeyChoiceView {
         $resolver = new KeyResolver($directory);
         $shared = $resolver->availableSharedKeys($userId);
         $active = $resolver->resolve($userId)['key_id'] ?? '';
-        $groups = $directory->memberNodes($userId);
+        $groups = $resolver->requestNodes($userId);
         $pending = array_filter((new KeyAccessRequests())->ofUser($userId), static fn(array $request): bool => $request['status'] === KeyAccessRequests::PENDING);
         ?>
         <fieldset class="geweb-ai-key-choice">
@@ -26,7 +26,7 @@ class UserKeyChoiceView {
             <?php foreach ($shared as $keyId => $key): ?>
                 <span>
                     <input type="radio" id="<?php echo esc_attr('geweb-ai-key-choice-' . $keyId); ?>" name="geweb_ai_key_choice" value="<?php echo esc_attr($keyId); ?>"<?php checked($active, $keyId); ?>>
-                    <label for="<?php echo esc_attr('geweb-ai-key-choice-' . $keyId); ?>"><?php /* translators: 1: key name, 2: group name */ echo esc_html(sprintf(__('%1$s (from %2$s)', 'avpvh-ai-search'), $key['label'], $directory->label($key['node']))); ?></label>
+                    <label for="<?php echo esc_attr('geweb-ai-key-choice-' . $keyId); ?>"><?php /* translators: 1: key name, 2: group name */ echo esc_html(sprintf(__('%1$s (from %2$s)', 'avpvh-ai-search'), $key['label'], $key['group_label'] ?? $directory->label($key['node']))); ?></label>
                 </span>
             <?php endforeach; ?>
             <?php if ($shared === [] && !UserGeminiKey::has($userId)): ?>
@@ -37,8 +37,8 @@ class UserKeyChoiceView {
             <form class="geweb-ai-key-request">
                 <label for="geweb-ai-key-request-node"><?php echo esc_html__('Ask a group for a shared key', 'avpvh-ai-search'); ?></label>
                 <select id="geweb-ai-key-request-node" name="node">
-                    <?php foreach ($groups as $node): ?>
-                        <option value="<?php echo esc_attr($node); ?>"><?php echo esc_html($directory->label($node)); ?></option>
+                    <?php foreach ($groups as $node => $groupLabel): ?>
+                        <option value="<?php echo esc_attr($node); ?>"><?php echo esc_html($groupLabel); ?></option>
                     <?php endforeach; ?>
                 </select>
                 <label class="screen-reader-text" for="geweb-ai-key-request-note"><?php echo esc_html__('Note for the group admins', 'avpvh-ai-search'); ?></label>

@@ -18,7 +18,7 @@ class UninstallCleanup {
         }
 
         global $wpdb;
-        foreach (['geweb_ai_post_document_refs', 'geweb_ai_documents', 'geweb_ai_markdown_cache', 'geweb_ai_document_markdown_cache', KeyUsageLedger::TABLE] as $table) {
+        foreach (['geweb_ai_post_document_refs', 'geweb_ai_documents', 'geweb_ai_markdown_cache', 'geweb_ai_document_markdown_cache', KeyUsageLedger::TABLE, KeyBrokerReplayStore::TABLE] as $table) {
             $wpdb->query($wpdb->prepare('DROP TABLE IF EXISTS %i', $wpdb->prefix . $table));
         }
         foreach (self::getOptionNames('geweb_aisearch_') as $name) {

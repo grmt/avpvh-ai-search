@@ -284,7 +284,7 @@ final class SecurityRegressionTest extends TestCase {
         self::assertTrue($GLOBALS['security_http'][0]['key_present']);
         self::assertSame('api-key', $GLOBALS['security_http'][0]['args']['headers']['x-goog-api-key']);
         self::assertSame([], $GLOBALS['avpvh_test_options']);
-        self::assertCount(5, array_filter($GLOBALS['wpdb']->queries, static fn(string $query): bool => str_starts_with($query, 'DROP TABLE')), 'four cache tables and the key usage ledger');
+        self::assertCount(6, array_filter($GLOBALS['wpdb']->queries, static fn(string $query): bool => str_starts_with($query, 'DROP TABLE')), 'four cache tables, key usage ledger and broker replay table');
     }
 
     public function testUninstallPreservationKeepsChatsAndRemovesSecrets(): void {

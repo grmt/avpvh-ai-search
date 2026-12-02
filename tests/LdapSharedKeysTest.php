@@ -93,6 +93,9 @@ final class LdapSharedKeysTest extends TestCase {
     public function testMalformedConfigurationCannotRestoreLegacyRightsOrSiteKey(): void {
         $path = ABSPATH . 'wp-content/avpvh-ai-tenants.php';
         self::assertFalse(KeyTenantConfig::current()->present());
+        $store = new SharedKeyStore();
+        $key = $store->addKey('Legacy tenant key', 'tenant:root', 'fixture-key', 1);
+        $store->grant($key, SharedKeyStore::GRANT_USER, '2', 1);
         try {
             file_put_contents($path, '<?php throw new RuntimeException("fixture");');
             self::assertFalse(KeyTenantConfig::current()->valid());

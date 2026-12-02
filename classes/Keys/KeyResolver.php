@@ -43,9 +43,10 @@ class KeyResolver {
         }
         $keys = $this->store->keys();
         $available = [];
+        $configured = KeyTenantConfig::current()->present();
         foreach ($this->store->grants() as $grant) {
             $key = $keys[$grant['key_id']] ?? null;
-            if ($key !== null && $this->grantApplies($grant, $key, $reach, $userId, $subject)) {
+            if ($key !== null && (!$configured || $this->directory->exists($key['node'])) && $this->grantApplies($grant, $key, $reach, $userId, $subject)) {
                 $available[$grant['key_id']] = $key;
             }
         }

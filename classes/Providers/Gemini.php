@@ -4,11 +4,6 @@ namespace Geweb\AISearch;
 defined('ABSPATH') || exit;
 
 /**
- * Configuration exception
- */
-class ConfigurationException extends \Exception {}
-
-/**
  * Gemini AI Provider
  *
  * Handles all interactions with Google Gemini API

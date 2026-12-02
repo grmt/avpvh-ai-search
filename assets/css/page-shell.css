@@ -573,3 +573,13 @@ mark.geweb-ai-find-mark--current {
 .geweb-ai-keys-usage td:nth-child(n+3) {
     text-align: right;
 }
+/* Labels for screen readers only, also on themes without this class. */
+.geweb-ai-user-key .screen-reader-text,
+.geweb-ai-keys-page .screen-reader-text {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}

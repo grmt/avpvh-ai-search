@@ -480,10 +480,10 @@
     border: 1px solid rgba(148, 163, 184, 0.5);
     border-radius: 6px;
 }
-.geweb-ai-key-choice label {
+.geweb-ai-key-choice > span {
     display: block;
 }
-.geweb-ai-key-choice label[hidden] {
+.geweb-ai-key-choice > span[hidden] {
     display: none;
 }
 .geweb-ai-key-request {
@@ -492,7 +492,7 @@
     gap: 6px;
     margin: 0 0 8px;
 }
-.geweb-ai-key-request label {
+.geweb-ai-key-request label:not(.screen-reader-text) {
     flex: 1 0 100%;
     font-weight: 600;
 }

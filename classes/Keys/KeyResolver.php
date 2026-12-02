@@ -70,26 +70,27 @@ class KeyResolver {
      * @return array{key_id:string,api_key:string}|null key_id is 'own' or a shared key id
      */
     public function resolve(int $userId): ?array {
-        if ($userId <= 0) {
+        $keyId = $userId > 0 ? $this->activeKeyId($userId) : '';
+        if ($keyId === '') {
             return null;
         }
+        $apiKey = $keyId === self::OWN ? UserGeminiKey::get($userId) : $this->store->apiKey($keyId);
+        return $apiKey !== '' ? ['key_id' => $keyId, 'api_key' => $apiKey] : null;
+    }
+
+    /** The pick when it is still valid; else the own key, or the only shared key there is; else ''. */
+    private function activeKeyId(int $userId): string {
         $hasOwn = UserGeminiKey::has($userId);
         $shared = $this->availableSharedKeys($userId);
         $choice = $this->choice($userId);
-        if ($choice === self::OWN && $hasOwn) {
-            return ['key_id' => self::OWN, 'api_key' => UserGeminiKey::get($userId)];
+        $valid = ($choice === self::OWN && $hasOwn) || ($choice !== self::OWN && isset($shared[$choice]));
+        if ($valid) {
+            $keyId = $choice;
+        } elseif ($hasOwn) {
+            $keyId = self::OWN;
+        } else {
+            $keyId = count($shared) === 1 ? (string) array_key_first($shared) : '';
         }
-        if ($choice !== '' && isset($shared[$choice])) {
-            return ['key_id' => $choice, 'api_key' => $this->store->apiKey($choice)];
-        }
-        // No (longer valid) pick: the own key, or the only shared key there is.
-        if ($hasOwn) {
-            return ['key_id' => self::OWN, 'api_key' => UserGeminiKey::get($userId)];
-        }
-        if (count($shared) === 1) {
-            $keyId = (string) array_key_first($shared);
-            return ['key_id' => $keyId, 'api_key' => $this->store->apiKey($keyId)];
-        }
-        return null;
+        return $keyId;
     }
 }

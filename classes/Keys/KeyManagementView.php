@@ -30,7 +30,7 @@ class KeyManagementView {
             <h1><?php echo esc_html__('Shared Gemini keys', 'avpvh-ai-search'); ?></h1>
             <p><?php echo esc_html__('Keys you make available here pay for the AI answers of the groups and members you choose. A key made available to a group also works for every group below it. Members pick one key at a time under "Your Gemini key".', 'avpvh-ai-search'); ?></p>
             <?php if ($notice !== ''): ?>
-                <p class="geweb-ai-keys-notice" role="status"><?php echo esc_html($notice); ?></p>
+                <output class="geweb-ai-keys-notice"><?php echo esc_html($notice); ?></output>
             <?php endif; ?>
             <?php $this->renderRequests($adminNodes, $keys); ?>
             <h2><?php echo esc_html__('Keys', 'avpvh-ai-search'); ?></h2>
@@ -92,9 +92,11 @@ class KeyManagementView {
                 </p>
                 <?php
                 $usable = array_filter($keys, fn(array $key): bool => $this->directory->isWithin($request['node'], (string) $key['node']));
-                $this->form('approve', ['request_id' => $request['id']], function () use ($usable): void {
+                $selectId = 'geweb-ai-keys-approve-' . $request['id'];
+                $this->form('approve', ['request_id' => $request['id']], function () use ($usable, $selectId): void {
                     ?>
-                    <select name="key_id" required>
+                    <label class="screen-reader-text" for="<?php echo esc_attr($selectId); ?>"><?php echo esc_html__('Key', 'avpvh-ai-search'); ?></label>
+                    <select id="<?php echo esc_attr($selectId); ?>" name="key_id" required>
                         <?php foreach ($usable as $key): ?>
                             <option value="<?php echo esc_attr((string) $key['id']); ?>"><?php echo esc_html((string) $key['label']); ?></option>
                         <?php endforeach; ?>
@@ -179,8 +181,7 @@ class KeyManagementView {
         <h2><?php /* translators: %d: number of days */ echo esc_html(sprintf(__('Usage in the last %d days', 'avpvh-ai-search'), self::USAGE_DAYS)); ?></h2>
         <?php if ($rows === []): ?>
             <p><?php echo esc_html__('No AI requests with these keys yet.', 'avpvh-ai-search'); ?></p>
-            <?php return; ?>
-        <?php endif; ?>
+        <?php else: ?>
         <table class="geweb-ai-keys-usage">
             <thead><tr>
                 <th><?php echo esc_html__('Key', 'avpvh-ai-search'); ?></th><th><?php echo esc_html__('Member', 'avpvh-ai-search'); ?></th>
@@ -201,6 +202,7 @@ class KeyManagementView {
             <?php endforeach; ?>
             </tbody>
         </table>
+        <?php endif; ?>
         <?php
     }
 }

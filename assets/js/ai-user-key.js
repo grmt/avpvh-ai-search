@@ -77,7 +77,7 @@
 			radio.addEventListener('change', async () => {
 				try {
 					await post(panel, 'geweb_choose_gemini_key', { choice: radio.value });
-					report('Your AI answers now use: ' + radio.parentElement.textContent.trim(), false);
+					report('Your AI answers now use: ' + (radio.labels?.[0]?.textContent.trim() || radio.value), false);
 				} catch (error) {
 					report(error.message, true);
 				}

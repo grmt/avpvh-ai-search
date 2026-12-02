@@ -1,6 +1,10 @@
 <?php
 namespace Geweb\AISearch;
 
+// Exception messages here are plain text for the notice on the management page,
+// escaped where they are shown (esc_html in KeyManagementView), not at the throw.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 defined('ABSPATH') || exit;
 
 /**
@@ -77,26 +81,31 @@ class KeyManagementController {
      * @throws \InvalidArgumentException When the admin may not do this.
      */
     public function runAdminOperation(int $userId, string $op, callable $field): string {
-        switch ($op) {
-            case 'add_key':
-                return $this->addKey($userId, $field('label'), $field('node'), $field('api_key'));
-            case 'remove_key':
-                $this->managedKey($userId, $field('key_id'));
-                $this->store->removeKey($field('key_id'));
-                return __('Key removed.', 'avpvh-ai-search');
-            case 'grant':
-                return $this->grant($userId, $field('key_id'), $field('target'));
-            case 'revoke':
-                $grant = $this->store->findGrant($field('grant_id'));
-                $this->managedKey($userId, (string) ($grant['key_id'] ?? ''));
-                $this->store->revoke($field('grant_id'));
-                return __('Access withdrawn.', 'avpvh-ai-search');
-            case 'approve':
-            case 'reject':
-                return $this->decide($userId, $field('request_id'), $op === 'approve' ? $field('key_id') : '');
-            default:
-                throw new \InvalidArgumentException(__('Unknown action.', 'avpvh-ai-search'));
+        $operations = [
+            'add_key' => fn(): string => $this->addKey($userId, $field('label'), $field('node'), $field('api_key')),
+            'remove_key' => fn(): string => $this->removeKey($userId, $field('key_id')),
+            'grant' => fn(): string => $this->grant($userId, $field('key_id'), $field('target')),
+            'revoke' => fn(): string => $this->revoke($userId, $field('grant_id')),
+            'approve' => fn(): string => $this->decide($userId, $field('request_id'), $field('key_id')),
+            'reject' => fn(): string => $this->decide($userId, $field('request_id'), ''),
+        ];
+        if (!isset($operations[$op])) {
+            throw new \InvalidArgumentException(__('Unknown action.', 'avpvh-ai-search'));
         }
+        return $operations[$op]();
+    }
+
+    private function removeKey(int $userId, string $keyId): string {
+        $this->managedKey($userId, $keyId);
+        $this->store->removeKey($keyId);
+        return __('Key removed.', 'avpvh-ai-search');
+    }
+
+    private function revoke(int $userId, string $grantId): string {
+        $grant = $this->store->findGrant($grantId);
+        $this->managedKey($userId, (string) ($grant['key_id'] ?? ''));
+        $this->store->revoke($grantId);
+        return __('Access withdrawn.', 'avpvh-ai-search');
     }
 
     private function addKey(int $userId, string $label, string $node, string $apiKey): string {

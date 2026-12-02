@@ -19,15 +19,15 @@ class UserKeyChoiceView {
         ?>
         <fieldset class="geweb-ai-key-choice">
             <legend><?php echo esc_html__('Key for your AI answers', 'avpvh-ai-search'); ?></legend>
-            <label<?php echo UserGeminiKey::has($userId) ? '' : ' hidden'; ?> class="geweb-ai-key-choice-own">
-                <input type="radio" name="geweb_ai_key_choice" value="<?php echo esc_attr(KeyResolver::OWN); ?>"<?php checked($active, KeyResolver::OWN); ?>>
-                <?php echo esc_html__('My own key', 'avpvh-ai-search'); ?>
-            </label>
+            <span<?php echo UserGeminiKey::has($userId) ? '' : ' hidden'; ?> class="geweb-ai-key-choice-own">
+                <input type="radio" id="geweb-ai-key-choice-own" name="geweb_ai_key_choice" value="<?php echo esc_attr(KeyResolver::OWN); ?>"<?php checked($active, KeyResolver::OWN); ?>>
+                <label for="geweb-ai-key-choice-own"><?php echo esc_html__('My own key', 'avpvh-ai-search'); ?></label>
+            </span>
             <?php foreach ($shared as $keyId => $key): ?>
-                <label>
-                    <input type="radio" name="geweb_ai_key_choice" value="<?php echo esc_attr($keyId); ?>"<?php checked($active, $keyId); ?>>
-                    <?php /* translators: 1: key name, 2: group name */ echo esc_html(sprintf(__('%1$s (from %2$s)', 'avpvh-ai-search'), $key['label'], $directory->label($key['node']))); ?>
-                </label>
+                <span>
+                    <input type="radio" id="<?php echo esc_attr('geweb-ai-key-choice-' . $keyId); ?>" name="geweb_ai_key_choice" value="<?php echo esc_attr($keyId); ?>"<?php checked($active, $keyId); ?>>
+                    <label for="<?php echo esc_attr('geweb-ai-key-choice-' . $keyId); ?>"><?php /* translators: 1: key name, 2: group name */ echo esc_html(sprintf(__('%1$s (from %2$s)', 'avpvh-ai-search'), $key['label'], $directory->label($key['node']))); ?></label>
+                </span>
             <?php endforeach; ?>
             <?php if ($shared === [] && !UserGeminiKey::has($userId)): ?>
                 <p><?php echo esc_html__('No key available yet.', 'avpvh-ai-search'); ?></p>
@@ -41,7 +41,8 @@ class UserKeyChoiceView {
                         <option value="<?php echo esc_attr($node); ?>"><?php echo esc_html($directory->label($node)); ?></option>
                     <?php endforeach; ?>
                 </select>
-                <input type="text" name="note" maxlength="500" placeholder="<?php echo esc_attr__('Note for the group admins (optional)', 'avpvh-ai-search'); ?>">
+                <label class="screen-reader-text" for="geweb-ai-key-request-note"><?php echo esc_html__('Note for the group admins', 'avpvh-ai-search'); ?></label>
+                <input type="text" id="geweb-ai-key-request-note" name="note" maxlength="500" placeholder="<?php echo esc_attr__('Note for the group admins (optional)', 'avpvh-ai-search'); ?>">
                 <button type="submit"><?php echo esc_html__('Request', 'avpvh-ai-search'); ?></button>
                 <?php if ($pending !== []): ?>
                     <p class="geweb-ai-key-request-pending"><?php echo esc_html__('Your request is waiting for a group admin.', 'avpvh-ai-search'); ?></p>

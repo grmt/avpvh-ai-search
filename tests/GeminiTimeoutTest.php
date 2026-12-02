@@ -43,4 +43,13 @@ final class GeminiTimeoutTest extends TestCase {
         self::assertTrue(Geweb\AISearch\GeminiStreamingResponseAccumulator::hasCompletedAnswer($result));
     }
 
+    public function testFinishedThoughtOnlyOrEmptyResponsesAreNotAnswers(): void {
+        foreach ([[], [['thought' => true, 'text' => 'A thought']], [['text' => '   ']]] as $parts) {
+            $response = ['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => $parts]]]];
+            self::assertFalse(Geweb\AISearch\GeminiStreamingResponseAccumulator::hasCompletedAnswer($response));
+        }
+        $truncated = ['candidates' => [['finishReason' => 'MAX_TOKENS', 'content' => ['parts' => [['text' => 'Unfinished text']]]]]];
+        self::assertFalse(Geweb\AISearch\GeminiStreamingResponseAccumulator::hasCompletedAnswer($truncated));
+    }
+
 }

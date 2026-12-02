@@ -153,7 +153,8 @@ final class SecurityRegressionTest extends TestCase {
         self::assertTrue(SourcePostAccess::currentUserCanRead(456));
     }
 
-    public function testDisabledFrontendRejectsBothSourceAjaxEndpoints(): void {
+    public function testVisitorsRejectedByBothSourceAjaxEndpoints(): void {
+        $GLOBALS['security_user'] = 0;
         $controller = new SourceReferenceAjaxController(new ManagedSourceReferenceResolver());
         foreach (['ajaxResolveSourceReferences', 'ajaxReconstructSourceContexts'] as $method) {
             try {

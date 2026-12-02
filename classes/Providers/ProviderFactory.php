@@ -19,6 +19,15 @@ class ProviderFactory {
     }
 
     /**
+     * The provider for the current user's AI answers: with their own key and
+     * the shared passage index when they saved a key, else the site's key and store.
+     */
+    public static function makeForCurrentUser(): AIProviderInterface {
+        $userKey = UserGeminiKey::get(get_current_user_id());
+        return $userKey !== '' ? new Gemini($userKey, new PassageContext()) : new Gemini();
+    }
+
+    /**
      * @return string
      */
     public static function getConfiguredProviderKey(): string {

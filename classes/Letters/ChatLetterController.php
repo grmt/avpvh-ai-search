@@ -16,7 +16,7 @@ class ChatLetterController {
     /** @param (callable(string):string)|null $generate Writes the letter for a prompt; defaults to the AI provider. */
     public function __construct(?callable $generate = null) {
         $this->generate = $generate ?? static function (string $prompt): string {
-            $provider = ProviderFactory::make();
+            $provider = ProviderFactory::makeForCurrentUser();
             if (!method_exists($provider, 'generateText')) {
                 throw new LetterException('The AI provider cannot write letters.');
             }
@@ -34,6 +34,9 @@ class ChatLetterController {
         check_ajax_referer('geweb_ai_search_search', 'nonce');
         if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
             wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
+        }
+        if (!FrontendAiAccess::currentUserCanAskAi()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getMissingKeyMessage(), 'code' => 'missing_key'], 403);
         }
         $userId = get_current_user_id();
         GuestRateLimiter::enforceForUser($userId);

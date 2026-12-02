@@ -50,16 +50,16 @@ class Gemini implements AIProviderInterface {
      */
     private $streamProgressCallback = null;
 
-    /**
-     * Constructor
-     *
-     * @param string $apiKey Gemini API key
-     * @param string $model Model name
-     */
-    public function __construct() {
-        $encryption = new Encryption();
+    /** Set when answers come from the shared passage index instead of the File Search store. */
+    private ?PassageContext $passageContext = null;
 
-        $this->apiKey = $encryption->getApiKey();
+    /**
+     * @param string|null $apiKey A user's own key; null for the site's key.
+     * @param PassageContext|null $passageContext Answer from the shared passage index (needed with a user's key, which cannot reach the site's store).
+     */
+    public function __construct(?string $apiKey = null, ?PassageContext $passageContext = null) {
+        $this->apiKey = $apiKey ?? (new Encryption())->getApiKey();
+        $this->passageContext = $passageContext;
         $this->model = $this->getModel();
         $this->requestDiagnostics = new GeminiRequestDiagnostics();
     }
@@ -170,8 +170,18 @@ class Gemini implements AIProviderInterface {
         if (empty($this->apiKey)) {
             throw new ConfigurationException('Configuration error');
         }
+        if ($this->passageContext === null) {
+            return $this->createSearchCoordinator()->search($messages, $model, $promptOverride, $excludedSources);
+        }
 
-        return $this->createSearchCoordinator()->search($messages, $model, $promptOverride, $excludedSources);
+        $question = '';
+        foreach ($messages as $message) {
+            if (($message['role'] ?? '') === 'user' && trim((string) ($message['content'] ?? '')) !== '') {
+                $question = (string) $message['content'];
+            }
+        }
+        $this->passageContext->retrieve($question);
+        return $this->passageContext->restrictSources($this->createSearchCoordinator()->search($messages, $model, $promptOverride, $excludedSources));
     }
 
     /**

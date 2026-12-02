@@ -11,20 +11,19 @@ final class AdminSetupChecklistTest extends TestCase {
             'connectionStatus' => ['status' => 'ok'],
             'hasValidSavedApiKey' => true,
             'storeEnabled' => true,
-            'shareGeminiConfigWithFrontend' => false,
             'postTypes' => [],
             'includeReferencedDocuments' => false,
         ]);
 
-        self::assertCount(3, AdminSetupChecklist::getIncompleteItems($items));
-        self::assertCount(2, AdminSetupChecklist::getIncompleteItems($items, true));
+        self::assertCount(2, AdminSetupChecklist::getIncompleteItems($items));
+        self::assertCount(1, AdminSetupChecklist::getIncompleteItems($items, true));
 
         ob_start();
         AdminSetupChecklist::renderSettingsBanner($items);
         $html = (string) ob_get_clean();
 
-        self::assertStringContainsString('2 of 5 configured', $html);
-        self::assertStringContainsString('#geweb-setting-frontend-sharing', $html);
+        self::assertStringContainsString('2 of 4 configured', $html);
+        self::assertStringNotContainsString('#geweb-setting-frontend-sharing', $html, 'sharing the site key is a choice, not a missing step');
         self::assertStringContainsString('#geweb-setting-post-types', $html);
         self::assertStringContainsString('#geweb-setting-referenced-documents', $html);
         self::assertStringContainsString('geweb_workspace_id=default', $html);
@@ -36,7 +35,6 @@ final class AdminSetupChecklistTest extends TestCase {
             'connectionStatus' => ['status' => 'ok'],
             'hasValidSavedApiKey' => true,
             'storeEnabled' => true,
-            'shareGeminiConfigWithFrontend' => true,
             'postTypes' => ['page', 'post'],
             'includeReferencedDocuments' => true,
         ]);
@@ -54,12 +52,11 @@ final class AdminSetupChecklistTest extends TestCase {
             'connectionStatus' => ['status' => 'failed'],
             'hasValidSavedApiKey' => false,
             'storeEnabled' => false,
-            'shareGeminiConfigWithFrontend' => false,
             'postTypes' => [],
             'includeReferencedDocuments' => false,
         ]);
 
-        self::assertCount(4, AdminSetupChecklist::getIncompleteItems($items, true));
+        self::assertCount(3, AdminSetupChecklist::getIncompleteItems($items, true));
         self::assertStringContainsString('failed validation', $items[0]['summary']);
         self::assertStringContainsString('#geweb-setting-api-key', $items[1]['url']);
     }

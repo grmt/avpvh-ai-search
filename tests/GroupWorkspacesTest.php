@@ -368,19 +368,4 @@ final class GroupWorkspacesTest extends TestCase {
         self::assertSame([], get_option(UserScope::getOptionNameForScope('geweb_aisearch_shared_conversations', 'workspace_board')));
     }
 
-    public function testSetupNoticeChecksFrontendAccessInEveryWorkspace(): void {
-        self::assertSame(['board', 'press'], FrontendAiAccess::getWorkspacesWithoutFrontendAccess());
-        update_option(UserScope::getOptionNameForScope('geweb_aisearch_share_gemini_config_with_frontend', 'workspacecfg_board'), '1');
-        self::assertSame(['press'], FrontendAiAccess::getWorkspacesWithoutFrontendAccess());
-
-        $item = (new ReflectionMethod(Geweb\AISearch\AdminSetupChecklist::class, 'buildFrontendSharingItem'))->invoke(null, false, 'press');
-        self::assertSame('Frontend user access (Press)', $item['label']);
-        self::assertStringContainsString('geweb_workspace_id=press', $item['url']);
-
-        update_option('geweb_aisearch_share_gemini_config_with_frontend', '1');
-        self::assertSame([], FrontendAiAccess::getWorkspacesWithoutFrontendAccess());
-
-        $GLOBALS['avpvh_test_options'] = ['geweb_aisearch_share_gemini_config_with_frontend' => '0'];
-        self::assertSame([''], FrontendAiAccess::getWorkspacesWithoutFrontendAccess());
-    }
 }

@@ -98,5 +98,6 @@ class UninstallCleanup {
             delete_post_meta_by_key($key);
         }
         delete_metadata('user', 0, 'geweb_ai_workspace_memberships', '', true);
+        delete_metadata('user', 0, UserGeminiKey::META_KEY, '', true);
     }
 }

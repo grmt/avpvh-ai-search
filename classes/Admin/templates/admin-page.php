@@ -365,8 +365,8 @@ $fieldHelper = new \Geweb\AISearch\AdminSettingFieldHelper();
                                 <label for="geweb_ai_search_share_gemini_config_with_frontend" style="display:inline-flex; align-items:flex-start; gap:8px;">
                                     <input type="checkbox" id="geweb_ai_search_share_gemini_config_with_frontend" name="geweb_ai_search_share_gemini_config_with_frontend" value="1" <?php checked(!empty($shareGeminiConfigWithFrontend)); ?>>
                                     <span>
-                                        <strong>Share Gemini search configuration with frontend users</strong><br>
-                                        <span class="description" style="display:inline;">Allows non-admin frontend users to use the shared Gemini API key, shared file store, and shared prompt/model search configuration in read-only mode. Admin-only indexing, upload, and store-management actions remain restricted.</span>
+                                        <strong>Let members without their own key ask the AI with the site's key</strong><br>
+                                        <span class="description" style="display:inline;">Off (recommended): members of this workspace search for free, and ask the AI with their own Gemini key (🔑 "Your Gemini key" in the workspace), billed to them. On: members without a key ask with the site's key and Gemini store, billed to the site. Indexing, uploads and store management stay with administrators either way.</span>
                                     </span>
                                 </label>
                             </p>

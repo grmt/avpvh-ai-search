@@ -10,30 +10,27 @@ class FrontendAiAccess {
         return UserScope::getWorkspaceConfigOption(self::OPTION_SHARE_GEMINI_CONFIG_WITH_FRONTEND, '0') === '1';
     }
 
+    /** The workspace: search, chats and sources. Asking the AI also needs a key, see currentUserCanAskAi(). */
     public static function currentUserCanUseGeminiFrontend(): bool {
         if (current_user_can('manage_options')) {
             return true;
         }
-        // Once workspaces exist, the AI search is for their members only.
+        // Once workspaces exist, the workspace is for their members only.
         $workspacesDefined = !empty((new WorkspaceRegistry())->getWorkspaceDefinitions());
-        return is_user_logged_in()
-            && (!$workspacesDefined || UserScope::hasCurrentWorkspace())
-            && self::isSharedGeminiConfigEnabled();
+        return is_user_logged_in() && (!$workspacesDefined || UserScope::hasCurrentWorkspace());
     }
 
     /**
-     * Workspaces whose members cannot use the AI search yet, because frontend
-     * access is off for them. Without workspaces: [''] when the general setting is off.
-     *
-     * @return array<int,string>
+     * AI answers: with the user's own Gemini key, or with the site's key for
+     * administrators and for workspaces where the site shares its key.
      */
-    public static function getWorkspacesWithoutFrontendAccess(): array {
-        $workspaceIds = array_keys((new WorkspaceRegistry())->getWorkspaceDefinitions());
-        if ($workspaceIds === []) {
-            return self::isSharedGeminiConfigEnabled() ? [] : [''];
+    public static function currentUserCanAskAi(): bool {
+        if (!self::currentUserCanUseGeminiFrontend()) {
+            return false;
         }
-        return array_values(array_filter($workspaceIds, static fn($workspaceId): bool =>
-            UserScope::getWorkspaceConfigOptionFor(self::OPTION_SHARE_GEMINI_CONFIG_WITH_FRONTEND, (string) $workspaceId, '0') !== '1'));
+        return UserGeminiKey::has(get_current_user_id())
+            || current_user_can('manage_options')
+            || self::isSharedGeminiConfigEnabled();
     }
 
     /** Logged in (or a guest while guest access is on) and allowed to use the frontend AI. */
@@ -41,7 +38,11 @@ class FrontendAiAccess {
         return (is_user_logged_in() || GuestAccess::allowed()) && self::currentUserCanUseGeminiFrontend();
     }
 
+    public static function getMissingKeyMessage(): string {
+        return __('To ask the AI, add your own Gemini API key under "Your Gemini key" in the workspace toolbar. Questions are then billed to your key. Searching works without a key.', 'avpvh-ai-search');
+    }
+
     public static function getFrontendDisabledMessage(): string {
-        return __('AI search is not enabled for this account. Ask an administrator to enable "Share Gemini search configuration with frontend users" in AV-PvH AI Search → General.', 'avpvh-ai-search');
+        return __('The AI workspace is for members of a workspace. Ask an administrator to add you to one.', 'avpvh-ai-search');
     }
 }

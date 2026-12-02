@@ -113,11 +113,20 @@ trait GeminiHelpersTrait {
 
     public function getModel(): string {
         if ($this->transport !== null) {
-            $model = (string) UserScope::getWorkspaceConfigOption(self::OPTION_MODEL, self::DEFAULT_MODEL);
+            $model = $this->brokerModel();
             GeminiModelRules::assertValidModelName($model);
             return $model;
         }
         return $this->createModelRegistry()->getModel();
+    }
+
+    /** Resolve defaults locally; a broker key cannot enumerate Google's models. */
+    private function brokerModel(): string {
+        $model = trim((string) UserScope::getWorkspaceConfigOption(self::OPTION_MODEL, ''));
+        $mode = (string) UserScope::getWorkspaceConfigOption(self::OPTION_MODEL_SELECTION_MODE, '');
+        $legacyDefault = $mode !== self::MODEL_SELECTION_MODE_CUSTOM && in_array($model, array_merge([''], self::LEGACY_DEFAULT_MODELS), true);
+        $useDefault = $model === '' || $mode === self::MODEL_SELECTION_MODE_DEFAULT || $legacyDefault;
+        return $useDefault ? self::DEFAULT_MODEL : $model;
     }
 
     public function getDefaultModel(?array $models = null): string {

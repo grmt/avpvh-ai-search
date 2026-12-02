@@ -175,6 +175,16 @@ final class KeyBrokerTest extends TestCase {
         self::assertSame('A generated answer', $provider->generateText('A letter', 'gemini-2.5-flash'));
         self::assertSame([], $GLOBALS['security_http']);
     }
+    public function testBrokerModelsRespectDefaultCustomAndEmptySelectionsWithoutHttp(): void {
+        $transport = new KeyBrokerTransport($this->client(), 'alice', $this->key);
+        foreach ([['', '', 'gemini-3.8-flash'], ['default', 'gemini-2.5-flash', 'gemini-3.8-flash'], ['custom', '', 'gemini-3.8-flash'], ['custom', 'gemini-2.5-flash', 'gemini-2.5-flash'], ['', 'gemini-flash-latest', 'gemini-3.8-flash']] as [$mode, $model, $expected]) {
+            Geweb\AISearch\UserScope::updateWorkspaceConfigOption('geweb_aisearch_model_selection_mode', $mode, false);
+            Geweb\AISearch\UserScope::updateWorkspaceConfigOption('geweb_aisearch_model', $model, false);
+            $provider = new Gemini('', new PassageContext(), $transport);
+            self::assertSame($expected, $provider->getModel());
+        }
+        self::assertSame([], $GLOBALS['security_http']);
+    }
     public function testClientHandlesFailuresWithoutRetryAndCachesOnlyValidMetadata(): void {
         $calls = 0;
         $client = new KeyBrokerClient($this->childConfig(), static function () use (&$calls) { $calls++; return new WP_Error('timeout', 'connection timed out'); });

@@ -191,19 +191,30 @@ class PassageIndex {
      */
     public function search(string $query, int $limit = 20, string $mode = self::MODE_SIMILAR): ?array {
         $query = trim((string) preg_replace('/[\s"]+/u', ' ', mb_substr($query, 0, 200)));
-        if ($query === '' || !MeilisearchConnection::isConfigured()) {
-            return null;
-        }
-        $body = [
-            'q' => PassageResult::meilisearchQuery($query, $mode),
-            'limit' => $limit * 3,
+        $hits = $this->readableHits($limit, [
+            'q' => $query === '' ? '' : PassageResult::meilisearchQuery($query, $mode),
             'attributesToRetrieve' => ['title', 'url', 'heading_path', 'source_type', 'post_ids'],
             'attributesToCrop' => ['content'],
             'cropLength' => 40,
             'attributesToHighlight' => ['content', 'heading_path'],
             'highlightPreTag' => PassageResult::MARK_START,
             'highlightPostTag' => PassageResult::MARK_END,
-        ];
+        ]);
+        return $hits === null ? null : array_map(static fn(array $hit): array => PassageResult::fromHit($hit, $query, $mode), $hits);
+    }
+
+    /**
+     * Raw hits for a Meilisearch search body, only those the current user may
+     * read, at most $limit; null when the index cannot be searched.
+     *
+     * @param array<string,mixed> $body Needs "q"; "post_ids" must be among the retrieved attributes.
+     * @return array<int,array<string,mixed>>|null
+     */
+    public function readableHits(int $limit, array $body): ?array {
+        if (trim((string) ($body['q'] ?? '')) === '' || !MeilisearchConnection::isConfigured()) {
+            return null;
+        }
+        $body['limit'] = $limit * 3;
         if (!current_user_can('manage_options')) {
             $scopes = array_merge([self::PUBLIC_SCOPE], $this->memberships->getUserWorkspaceIds(get_current_user_id()));
             $body['filter'] = 'workspace_ids IN ' . wp_json_encode(array_values($scopes));
@@ -216,16 +227,16 @@ class PassageIndex {
             return null;
         }
 
-        $results = [];
+        $hits = [];
         foreach ((array) ($response['hits'] ?? []) as $hit) {
             if (is_array($hit) && self::currentUserCanReadHit($hit)) {
-                $results[] = PassageResult::fromHit($hit, $query, $mode);
+                $hits[] = $hit;
             }
-            if (count($results) >= $limit) {
+            if (count($hits) >= $limit) {
                 break;
             }
         }
-        return $results;
+        return $hits;
     }
 
     /**

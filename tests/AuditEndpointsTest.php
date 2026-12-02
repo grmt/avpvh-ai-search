@@ -54,7 +54,8 @@ final class AuditEndpointsTest extends TestCase {
         self::fail('Expected a JSON error response.');
     }
 
-    public function testConversationEndpointsNeedFrontendAccess(): void {
+    public function testConversationEndpointsNeedWorkspaceAccess(): void {
+        $GLOBALS['security_user'] = 0;
         $controller = new ConversationAjaxController(new ConversationManager());
         foreach (['ajaxGetFrontendConversations', 'ajaxGetFrontendConversation', 'ajaxSaveFrontendConversation', 'ajaxFrontendRenameConversation', 'ajaxFrontendDeleteConversation'] as $method) {
             self::assertSame(403, self::expectJsonError([$controller, $method]), $method);
@@ -242,7 +243,23 @@ final class AuditEndpointsTest extends TestCase {
         }
         self::assertSame([], $GLOBALS['security_json']['meta']);
 
+        // A member asking with their own key learns that Google refused that key.
+        $store->jobs['j3'] = ['id' => 'j3', 'owner_scope' => UserScope::getCurrentUserScopeKey(), 'status' => 'error', 'own_key' => true, 'error_message' => 'Gemini API error (HTTP code 403)'];
+        $_POST = ['job_id' => 'j3'];
+        try {
+            $ajax->ajaxGetAiChatJob();
+        } catch (RuntimeException $done) {
+            self::assertSame('JSON success', $done->getMessage());
+        }
+        self::assertStringContainsString('Your Gemini key was rejected', $GLOBALS['security_json']['message']);
+
+        // Without the site's key shared and without a key of their own, a member may not ask.
         update_option('geweb_aisearch_share_gemini_config_with_frontend', '0');
+        $_POST = ['messages' => [['role' => 'user', 'content' => 'Hi']]];
+        self::assertSame(403, self::expectJsonError([$ajax, 'ajaxAiChat']));
+        self::assertSame('missing_key', $GLOBALS['security_json_error']['code']);
+
+        $GLOBALS['security_user'] = 0;
         self::assertSame(403, self::expectJsonError([$ajax, 'ajaxGetAiChatJob']));
     }
 

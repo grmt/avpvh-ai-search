@@ -244,7 +244,8 @@ trait GeminiHelpersTrait {
     }
 
     private function handleHttpApiFailure(string $requestModel, int $httpCode, string $responseBody): void {
-        if ($requestModel === '' || !$this->shouldMarkModelPermanentlyUnavailable($requestModel, $httpCode, $responseBody)) { return; }
+        // A user's own key failing says nothing about the site's models.
+        if ($this->passageContext !== null || $requestModel === '' || !$this->shouldMarkModelPermanentlyUnavailable($requestModel, $httpCode, $responseBody)) { return; }
         $this->recordModelStatus($requestModel, 'failed', $responseBody, ['permanent_unavailable' => true]);
         $this->clearModelsCache();
         if ((string) UserScope::getWorkspaceConfigOption(self::OPTION_MODEL, '') === $requestModel) {
@@ -352,7 +353,12 @@ trait GeminiHelpersTrait {
 
     private function buildSearchBody(array $messages, string $storeName, string $model, string $systemInstruction): array {
         $contents = $this->buildSearchContents($messages);
-        $body = ['system_instruction' => ['parts' => [['text' => $systemInstruction]]], 'contents' => $contents, 'tools' => [['file_search' => ['file_search_store_names' => [$storeName]]]]];
+        if ($this->passageContext !== null) {
+            // The sources travel in the instruction; a user's key has no access to the site's store.
+            $body = ['system_instruction' => ['parts' => [['text' => $this->passageContext->instruction($systemInstruction)]]], 'contents' => $contents];
+        } else {
+            $body = ['system_instruction' => ['parts' => [['text' => $systemInstruction]]], 'contents' => $contents, 'tools' => [['file_search' => ['file_search_store_names' => [$storeName]]]]];
+        }
         if (!$this->isGemini2Model($model)) { $body['generationConfig'] = $this->getStructuredGenerationConfig(); }
         if ($this->supportsThoughtSummaries($model)) {
             if (!isset($body['generationConfig']) || !is_array($body['generationConfig'])) { $body['generationConfig'] = []; }
@@ -509,6 +515,7 @@ trait GeminiHelpersTrait {
     }
 
     private function recordModelStatus(string $model, string $status, string $message = '', array $details = []): void {
+        if ($this->passageContext !== null) { return; }
         $this->createModelRegistry()->recordModelStatus($model, $status, $message, $details);
     }
 
@@ -644,7 +651,7 @@ trait GeminiHelpersTrait {
         $this->searchCoordinator = new GeminiSearchCoordinator(self::API_BASE, $this->model, $this->requestDiagnostics, [
             'default_system_retries' => self::DEFAULT_SYSTEM_RETRIES, 'default_summary_timeout_seconds' => self::DEFAULT_SUMMARY_TIMEOUT_SECONDS, 'generate_timeout_backoff_option' => self::GENERATE_TIMEOUT_BACKOFF_OPTION, 'generate_timeout_backoff_ttl_seconds' => self::GENERATE_TIMEOUT_BACKOFF_TTL_SECONDS,
         ], [
-            'get_store_data' => function (): string { return $this->getStoreData(); }, 'get_prompt_descriptor' => function (?string $model = null, ?string $promptOverride = null): array { return $this->getPromptDescriptor($model, $promptOverride); },
+            'get_store_data' => function (): string { return $this->passageContext !== null ? 'shared-passage-index' : $this->getStoreData(); }, 'get_prompt_descriptor' => function (?string $model = null, ?string $promptOverride = null): array { return $this->getPromptDescriptor($model, $promptOverride); },
             'build_search_body' => function (array $messages, string $storeName, string $model, string $systemInstruction): array { return $this->buildSearchBody($messages, $storeName, $model, $systemInstruction); },
             'append_excluded_sources_instruction' => function (string $systemInstruction, array $excludedSources): string { return $this->appendExcludedSourcesInstruction($systemInstruction, $excludedSources); },
             'make_request' => function (string $url, ?array $body = null, string $method = 'POST', int $timeoutSeconds = self::DEFAULT_HTTP_TIMEOUT_SECONDS, int $maxAttempts = self::DEFAULT_SYSTEM_RETRIES, int $overallAttemptBase = 0, int $overallAttemptMax = self::DEFAULT_SYSTEM_RETRIES): array { return $this->makeRequest($url, $body, $method, $timeoutSeconds, $maxAttempts, $overallAttemptBase, $overallAttemptMax); },

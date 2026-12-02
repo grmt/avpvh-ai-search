@@ -52,6 +52,9 @@ trait WPAjaxTrait {
         if (!FrontendAiAccess::currentUserCanUseGeminiFrontend()) {
             wp_send_json_error(['message' => FrontendAiAccess::getFrontendDisabledMessage()], 403);
         }
+        if (!FrontendAiAccess::currentUserCanAskAi()) {
+            wp_send_json_error(['message' => FrontendAiAccess::getMissingKeyMessage(), 'code' => 'missing_key'], 403);
+        }
         GuestRateLimiter::enforceForUser(get_current_user_id());
         // phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         $rawMessages = isset($_POST['messages']) && is_array($_POST['messages']) ? wp_unslash($_POST['messages']) : [];
@@ -68,7 +71,7 @@ trait WPAjaxTrait {
         $messages = $this->normalizeAjaxChatMessages($rawMessages);
 
         try {
-            $provider = ProviderFactory::make();
+            $provider = ProviderFactory::makeForCurrentUser();
             $selectedModel = $this->resolveRequestedModel($provider, $requestedModel);
             $latestUserMessage = $this->conversationManager->extractLatestUserMessage($messages);
             $fullMessages = $this->conversationManager->buildFullConversationMessages($conversationId, $messages, $latestUserMessage);
@@ -95,6 +98,7 @@ trait WPAjaxTrait {
                 'requested_model' => $selectedModel,
                 'temporary_prompt' => $temporaryPrompt,
                 'excluded_sources' => $this->extractExcludedSourcesFromRequest(),
+                'own_key' => UserGeminiKey::has(get_current_user_id()),
                 'created_at' => time(),
                 'updated_at' => time(),
                 'result' => null,
@@ -183,9 +187,14 @@ trait WPAjaxTrait {
         } elseif ($payload['status'] === 'error') {
             // Upstream error text is for administrators; others get a plain message.
             $rawMessage = trim((string) ($job['error_message'] ?? ''));
-            $payload['message'] = current_user_can('manage_options') && $rawMessage !== ''
-                ? $rawMessage
-                : __('The AI request failed. Please try again.', 'avpvh-ai-search');
+            if (current_user_can('manage_options') && $rawMessage !== '') {
+                $payload['message'] = $rawMessage;
+            } else {
+                // With their own key, users need to know when Google refused it.
+                $payload['message'] = !empty($job['own_key'])
+                    ? UserGeminiKey::explainFailure($rawMessage)
+                    : __('The AI request failed. Please try again.', 'avpvh-ai-search');
+            }
             // Request attempts and upstream details are diagnostics for administrators.
             $payload['meta'] = current_user_can('manage_options') && isset($job['error_meta']) && is_array($job['error_meta']) ? $job['error_meta'] : [];
         }

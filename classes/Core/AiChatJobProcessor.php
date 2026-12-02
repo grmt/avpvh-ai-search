@@ -27,7 +27,7 @@ class AiChatJobProcessor {
         $thoughtHistory = [];
 
         try {
-            $provider = ProviderFactory::make();
+            $provider = ProviderFactory::makeForCurrentUser();
             $this->runJob($job, $provider, $thoughtHistory);
         } catch (\Exception $e) {
             $this->markJobFailed($job, $e, $provider, $thoughtHistory);

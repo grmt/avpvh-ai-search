@@ -105,6 +105,14 @@ class FrontendAiWorkspaceController {
         }
 
         wp_enqueue_script(
+            'geweb-ai-search-user-key',
+            AVPVH_SRCH_URL . 'assets/js/ai-user-key.js',
+            [],
+            AssetVersion::forRelativePath('assets/js/ai-user-key.js'),
+            true
+        );
+
+        wp_enqueue_script(
             'geweb-ai-search-markdown-renderer',
             AVPVH_SRCH_URL . 'assets/js/markdown-renderer.js',
             [],
@@ -604,6 +612,7 @@ class FrontendAiWorkspaceController {
                     <span class="geweb-ai-page-toolbar-button-icon" aria-hidden="true">⛶</span>
                     <span class="geweb-ai-page-toolbar-button-label"><?php echo esc_html__('Fullscreen', 'avpvh-ai-search'); ?></span>
                 </button>
+                <?php UserGeminiKeyController::renderPanel(); ?>
                 <?php if (current_user_can('manage_options')): ?>
                     <a
                         class="geweb-ai-icon-button geweb-ai-page-toolbar-button geweb-ai-page-toolbar-button--settings"

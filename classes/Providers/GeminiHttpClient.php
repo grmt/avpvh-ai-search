@@ -247,7 +247,7 @@ class GeminiHttpClient {
             $streamAccumulator = new GeminiStreamingResponseAccumulator($this->streamProgressCallback);
             // The WordPress HTTP API buffers the whole response; streaming the
             // answer token by token needs cURL's write callback.
-            // phpcs:disable WordPress.WP.AlternativeFunctions.curl_curl_init, WordPress.WP.AlternativeFunctions.curl_curl_setopt_array, WordPress.WP.AlternativeFunctions.curl_curl_exec, WordPress.WP.AlternativeFunctions.curl_curl_getinfo, WordPress.WP.AlternativeFunctions.curl_curl_error, WordPress.WP.AlternativeFunctions.curl_curl_close
+            // phpcs:disable WordPress.WP.AlternativeFunctions.curl_curl_init, WordPress.WP.AlternativeFunctions.curl_curl_setopt_array, WordPress.WP.AlternativeFunctions.curl_curl_exec, WordPress.WP.AlternativeFunctions.curl_curl_getinfo, WordPress.WP.AlternativeFunctions.curl_curl_error
             $curl = curl_init($url);
             if ($curl === false) {
                 throw new \Exception('Could not initialize cURL for Gemini streaming request.');
@@ -296,8 +296,8 @@ class GeminiHttpClient {
             $execResult = curl_exec($curl);
             $httpCode = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
             $curlError = curl_error($curl);
-            curl_close($curl);
-            // phpcs:enable WordPress.WP.AlternativeFunctions.curl_curl_init, WordPress.WP.AlternativeFunctions.curl_curl_setopt_array, WordPress.WP.AlternativeFunctions.curl_curl_exec, WordPress.WP.AlternativeFunctions.curl_curl_getinfo, WordPress.WP.AlternativeFunctions.curl_curl_error, WordPress.WP.AlternativeFunctions.curl_curl_close
+            unset($curl);
+            // phpcs:enable WordPress.WP.AlternativeFunctions.curl_curl_init, WordPress.WP.AlternativeFunctions.curl_curl_setopt_array, WordPress.WP.AlternativeFunctions.curl_curl_exec, WordPress.WP.AlternativeFunctions.curl_curl_getinfo, WordPress.WP.AlternativeFunctions.curl_curl_error
 
             if ($lineBuffer !== '' || !empty($eventDataLines)) {
                 $lineBuffer = '';
@@ -334,7 +334,7 @@ class GeminiHttpClient {
                 if ($timedOut && $hasUsableAggregate) {
                     $responseBytes = strlen($rawBuffer);
                     $this->recordAttempt($url, 'POST', $attempt, $maxAttempts, $overallAttempt, $overallAttemptMax, $retryTriplet, $attemptStartedAt, $elapsedMs, $httpCode, 'timeout_recovered', $errorMessage);
-                    $this->logWarning(sprintf(
+                    $this->logInfo(sprintf(
                         'stream timeout_recovered method=%s attempt=%d/%d overall=%d/%d retry=%s http_code=%d elapsed_ms=%d response_bytes=%d endpoint="%s" message="%s"%s',
                         'POST',
                         $attempt,

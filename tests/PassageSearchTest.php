@@ -8,6 +8,16 @@ require_once __DIR__ . '/security-stubs.php';
 require_once __DIR__ . '/scripted-wpdb.php';
 
 if (!function_exists('wp_kses')) { function wp_kses(string $content, array $allowed): string { return strip_tags($content, array_keys($allowed)); } }
+if (!function_exists('get_query_var')) { function get_query_var(string $name, $default = '') { return $default; } }
+if (!function_exists('wp_enqueue_script')) { function wp_enqueue_script(string $handle, string $src = '', array $deps = [], $ver = false, $args = []): void { $GLOBALS['passage_test_scripts'][$handle] = $src; } }
+if (!function_exists('wp_enqueue_style')) { function wp_enqueue_style(string $handle, string $src = '', array $deps = [], $ver = false): void {} }
+if (!function_exists('wp_localize_script')) { function wp_localize_script(string $handle, string $name, array $data): bool { return true; } }
+if (!function_exists('wp_create_nonce')) { function wp_create_nonce($action = -1): string { return 'nonce'; } }
+if (!function_exists('is_admin')) { function is_admin(): bool { return false; } }
+if (!function_exists('get_locale')) { function get_locale(): string { return 'nl_NL'; } }
+if (!function_exists('is_page')) { function is_page($page = ''): bool { return false; } }
+if (!defined('AVPVH_SRCH_URL')) { define('AVPVH_SRCH_URL', 'https://example.test/wp-content/plugins/avpvh-ai-search/'); }
+if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return false; } }
 
 /** Records requests and answers from a script instead of calling Meilisearch. */
 final class FakeMeilisearchConnection extends MeilisearchConnection {
@@ -518,5 +528,46 @@ final class PassageSearchTest extends TestCase {
         }
         $_GET = [];
         self::assertSame('', FrontendAiContext::getRequestedSearchMode());
+    }
+
+    public function testSearchPanelOffersTheMatchMenuAndShowsPassages(): void {
+        $_GET = ['geweb_ai_search' => 'rente', 'geweb_ai_search_mode' => 'word'];
+        $GLOBALS['security_caps'][1]['manage_options'] = true;
+        $GLOBALS['security_post_meta'][10] = ['workspace_id' => ''];
+        $this->workspacePage();
+        $this->meili->responses['#/search$#'] = ['hits' => [
+            ['title' => 'Vonnis', 'url' => 'https://example.test/vonnis/', 'heading_path' => 'Rente', 'source_type' => 'post', 'post_ids' => [10],
+                '_formatted' => ['content' => "De \u{E000}rente\u{E001}", 'heading_path' => "\u{E000}Rente\u{E001}"]],
+        ]];
+        $controller = (new ReflectionClass(FrontendAiWorkspaceController::class))->newInstanceWithoutConstructor();
+        (new ReflectionProperty($controller, 'passageIndex'))->setValue($controller, $this->index());
+
+        ob_start();
+        (new ReflectionMethod($controller, 'renderFrontendAiSearchResultsPanel'))->invoke($controller);
+        $html = (string) ob_get_clean();
+        $_GET = [];
+
+        self::assertSame('"rente"', $this->meili->callsTo('#/search$#')[0][2]['q'], 'the chosen mode reaches Meilisearch');
+        self::assertMatchesRegularExpression('/value="word" selected=\'selected\'>Whole words</', $html);
+        self::assertStringContainsString('<div class="geweb-ai-passage-heading"><mark>Rente</mark></div>', $html);
+        self::assertStringContainsString('geweb_ai_find_mode=word', $html);
+    }
+
+    public function testEveryPageLoadsTheScriptThatMarksTheSearchTerm(): void {
+        $GLOBALS['security_user'] = 0;
+        $GLOBALS['passage_test_scripts'] = [];
+        $this->workspacePage();
+        $controller = new FrontendAiWorkspaceController(static fn(): string => '', static fn(): array => [], static fn(): array => []);
+        $controller->enqueueScripts();
+        self::assertStringEndsWith('assets/js/ai-page-find.js', $GLOBALS['passage_test_scripts']['geweb-ai-search-page-find'] ?? '');
+    }
+
+    /** The page the AI workspace lives on, so no page has to be created. */
+    private function workspacePage(): void {
+        $page = new WP_Post();
+        $page->ID = 12;
+        $page->post_type = 'page';
+        $GLOBALS['security_posts'][12] = $page;
+        $GLOBALS['avpvh_test_options']['geweb_aisearch_frontend_ai_page_id'] = 12;
     }
 }

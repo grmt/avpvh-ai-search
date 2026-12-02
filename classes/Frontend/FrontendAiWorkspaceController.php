@@ -26,6 +26,8 @@ class FrontendAiWorkspaceController {
      * @var array<string,mixed>
      */
     private array $renderOverrides = [];
+    /** The passage index the search panel asks; tests hand in their own. */
+    private ?PassageIndex $passageIndex = null;
 
     /**
      * @param callable $getTabUrl
@@ -690,7 +692,7 @@ class FrontendAiWorkspaceController {
                 </div>
             </div>
             <div class="geweb-ai-search-results-content">
-                <?php $passages = $query !== '' ? (new PassageIndex())->search($query, 20, FrontendAiContext::getRequestedSearchMode()) : null; ?>
+                <?php $passages = $query !== '' ? ($this->passageIndex ?? new PassageIndex())->search($query, 20, FrontendAiContext::getRequestedSearchMode()) : null; ?>
                 <?php if (!empty($passages)): ?>
                     <?php $this->renderPassageResults($passages); ?>
                 <?php elseif ($query !== ''): ?>

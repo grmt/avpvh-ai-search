@@ -71,13 +71,11 @@ class LdapDirectory {
             return false;
         }
         $groups[] = $cn;
-        if (!isset($seen[strtolower($dn)])) {
-            if ($depth >= 10) {
-                return false;
-            }
+        $withinDepth = $depth < 10 || isset($seen[strtolower($dn)]);
+        if ($withinDepth && !isset($seen[strtolower($dn)])) {
             $queue[] = [$dn, $depth + 1];
         }
-        return count($queue) <= 2000;
+        return $withinDepth && count($queue) <= 2000;
     }
 
     /** Expand one uniquely named group to people, discarding partial results. */

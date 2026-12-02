@@ -44,6 +44,14 @@ class NativeLdapAdapter implements LdapAdapter {
         if (!$this->connect()) {
             return null;
         }
+        try {
+            return $this->read($base, $filter, $attributes, $baseOnly);
+        } catch (\Throwable $error) {
+            return null;
+        }
+    }
+
+    private function read(string $base, string $filter, array $attributes, bool $baseOnly): ?array {
         $result = $baseOnly
             ? @ldap_read($this->connection, $base, $filter, $attributes, 0, 2000, 5)
             : @ldap_search($this->connection, $base, $filter, $attributes, 0, 2000, 5);
@@ -51,6 +59,10 @@ class NativeLdapAdapter implements LdapAdapter {
             return null;
         }
         $entries = ldap_get_entries($this->connection, $result);
+        if ($entries === false) {
+            ldap_free_result($result);
+            return null;
+        }
         $rows = [];
         for ($i = 0; $i < ($entries['count'] ?? 0); $i++) {
             $rows[] = $entries[$i];

@@ -5,7 +5,7 @@ defined('ABSPATH') || exit;
 
 /** Directory tenants, canonical subjects and their recursive memberships. */
 class LdapTreeSource implements KeyTreeSource {
-    private bool $loggedError = false;
+    private static bool $loggedError = false;
     public function __construct(private KeyTenantConfig $config, private LdapDirectory $directory) {}
 
     public function nodes(): array {
@@ -54,9 +54,9 @@ class LdapTreeSource implements KeyTreeSource {
     }
 
     private function reportError(): void {
-        if (!$this->loggedError) {
+        if (!self::$loggedError) {
             error_log('geweb-ai-search: directory identity or group lookup unavailable.');
-            $this->loggedError = true;
+            self::$loggedError = true;
         }
     }
 

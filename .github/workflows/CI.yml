@@ -8,6 +8,11 @@ on:
   # The release workflow runs CI and zips its build.
   workflow_call:
   workflow_dispatch:
+    inputs:
+      pull_request:
+        description: "Pull request whose current head is this branch"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -128,7 +133,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    secrets: inherit
+    # Manual runs receive explicit PR parameters in manual-pr-analysis below.
+    secrets:
+      SONAR_TOKEN: ${{ github.event_name != 'workflow_dispatch' && secrets.SONAR_TOKEN || '' }}
     with:
       phpunit: false
       caller-coverage: true
@@ -198,3 +205,63 @@ jobs:
             test-results/e2e/
           retention-days: 14
           if-no-files-found: ignore
+
+  # Sonar's PR parameters are explicit for manual runs; do not create an
+  # unrelated long-lived branch analysis for a review branch.
+  manual-pr-analysis:
+    name: "Manual PR quality gate"
+    if: github.event_name == 'workflow_dispatch'
+    needs: quality
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-{clover,wordpress}
+          merge-multiple: true
+      - name: "Read the reviewed PR"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pull_request }}
+        run: |
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json number,headRefName,headRefOid,baseRefName,isCrossRepository > "$RUNNER_TEMP/ai-pr.json"
+      - name: "Prepare PR analysis settings"
+        id: settings
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP'])
+          pr = json.loads((root / 'ai-pr.json').read_text())
+          if pr['isCrossRepository'] or pr['headRefOid'] != os.environ['GITHUB_SHA']:
+              raise SystemExit('The workflow must run on the current head of a PR in this repository.')
+          owner, repo = os.environ['GITHUB_REPOSITORY'].split('/')
+          reports = [name for name in ['coverage.xml', 'coverage-wordpress.xml'] if Path(name).is_file()]
+          if not reports:
+              raise SystemExit('Test coverage is required before PR analysis.')
+          settings = [
+              f'sonar.organization={owner}', f'sonar.projectKey={owner}_{repo}',
+              'sonar.sources=.', 'sonar.tests=tests',
+              'sonar.exclusions=vendor/**,node_modules/**,dist/**,tests/**,libs/**,languages/**,scripts/**',
+              'sonar.php.coverage.reportPaths=' + ','.join(reports),
+              f"sonar.pullrequest.key={pr['number']}",
+              f"sonar.pullrequest.branch={pr['headRefName']}",
+              f"sonar.pullrequest.base={pr['baseRefName']}",
+          ]
+          config = Path('.sonarcloud.properties').read_text()
+          path = root / 'ai-pr-sonar.properties'
+          path.write_text('\n'.join(settings) + '\n' + config + '\n')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'file={path}\n')
+          PYTHON
+      - name: "SonarQube Cloud PR scan"
+        uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: -Dproject.settings=${{ steps.settings.outputs.file }}

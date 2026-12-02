@@ -91,6 +91,14 @@ final class KeyBrokerTest extends TestCase {
             self::assertSame($code, $error->getCode());
         }
     }
+    public function testChildTenantMetadataCannotGrantDirectoryPermissions(): void {
+        $GLOBALS['security_user_meta'][2]['avpvh_directory_subject'] = 'root/admin';
+        $child = KeyDirectory::configured($this->childConfig());
+        self::assertSame('Leaf', $child->label('tenant:leaf'));
+        self::assertSame([], $child->memberNodes(2), 'tenant labels are not evidence of directory membership');
+        self::assertSame([], $child->adminNodes(2), 'a local subject claim cannot confer directory administration');
+        self::assertSame([], $child->memberTargetsWithin('tenant:root'), 'directory member lists must come from the root');
+    }
     public function testSigningChecksExactBytesSiteTimeMethodRouteAndReplay(): void {
         $auth = new KeyBrokerAuth($this->rootConfig, [$this, 'claim']);
         $route = '/avpvh-ai/v1/broker/keys';

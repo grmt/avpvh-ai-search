@@ -32,7 +32,7 @@ class KeyBrokerAuth {
                 return false;
             }
         }
-        $wellFormed = preg_match('/^[0-9]{1,12}$/D', $headers['time']) && preg_match('/^[a-f0-9]{32}$/D', $headers['nonce']) && preg_match('/^[a-f0-9]{64}$/D', $headers['signature']);
+        $wellFormed = preg_match('/^\d{1,12}$/D', $headers['time']) && preg_match('/^[a-f0-9]{32}$/D', $headers['nonce']) && preg_match('/^[a-f0-9]{64}$/D', $headers['signature']);
         $routeAllowed = in_array($route, ['/avpvh-ai/v1/broker/keys', '/avpvh-ai/v1/broker/generate', '/avpvh-ai/v1/broker/requests'], true);
         return $this->config->valid() && $wellFormed && $routeAllowed && $method === 'POST' && abs($now - (int) $headers['time']) <= 300 && isset($this->config->get('broker_sites', [])[$headers['site']]);
     }

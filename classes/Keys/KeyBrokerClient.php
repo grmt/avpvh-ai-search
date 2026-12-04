@@ -8,6 +8,7 @@ defined('ABSPATH') || exit;
 
 /** Child-site client. Only metadata and generated answers cross the boundary. */
 class KeyBrokerClient {
+    private const INVALID_RESPONSE = 'Invalid broker response.';
     private $http;
     public function __construct(private KeyTenantConfig $config, ?callable $http = null) {
         $this->http = $http ?? 'wp_remote_request';
@@ -42,7 +43,7 @@ class KeyBrokerClient {
     }
     private function validateListing(array $data): array {
         if (!is_array($data['keys'] ?? null) || !is_array($data['request_nodes'] ?? null)) {
-            throw new KeyBrokerException('Invalid broker response.', 502);
+            throw new KeyBrokerException(self::INVALID_RESPONSE, 502);
         }
         $clean = ['keys' => [], 'request_nodes' => []];
         foreach ($data['keys'] as $key) {
@@ -50,7 +51,7 @@ class KeyBrokerClient {
             KeyBrokerPayload::assertString($key, 'label', 200);
             KeyBrokerPayload::assertString($key, 'group_label', 200);
             if (!preg_match('/^k[a-z0-9]+$/D', $key['id'])) {
-                throw new KeyBrokerException('Invalid broker response.', 502);
+                throw new KeyBrokerException(self::INVALID_RESPONSE, 502);
             }
             $clean['keys'][] = array_intersect_key($key, array_flip(['id', 'label', 'group_label']));
         }
@@ -58,7 +59,7 @@ class KeyBrokerClient {
             KeyBrokerPayload::assertString($node, 'id', 80);
             KeyBrokerPayload::assertString($node, 'label', 200);
             if (!str_starts_with($node['id'], 'tenant:')) {
-                throw new KeyBrokerException('Invalid broker response.', 502);
+                throw new KeyBrokerException(self::INVALID_RESPONSE, 502);
             }
             $clean['request_nodes'][] = ['id' => $node['id'], 'label' => $node['label']];
         }
@@ -106,7 +107,7 @@ class KeyBrokerClient {
         $body = wp_remote_retrieve_body($response);
         $data = strlen($body) <= 4194304 ? json_decode($body, true, 32) : null;
         if (!is_array($data)) {
-            throw new KeyBrokerException('Invalid broker response.', 502);
+            throw new KeyBrokerException(self::INVALID_RESPONSE, 502);
         }
         return $data;
     }

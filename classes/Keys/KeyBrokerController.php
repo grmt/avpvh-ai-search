@@ -8,6 +8,7 @@ defined('ABSPATH') || exit;
 
 /** Root-only broker: authenticate sites, independently resolve LDAP, generate. */
 class KeyBrokerController {
+    private const REQUEST_REFUSED = 'Request refused.';
     private KeyBrokerAuth $auth;
     private $generate;
     public function __construct(private KeyTenantConfig $config, private KeyDirectory $directory, ?KeyBrokerAuth $auth = null, ?callable $generate = null) {
@@ -53,13 +54,13 @@ class KeyBrokerController {
     /** Called only after site authentication at the REST boundary. */
     public function execute(string $action, array $data, string $site): array {
         if (strlen((string) wp_json_encode($data)) > KeyBrokerPayload::MAX_BYTES || !isset($this->config->get('broker_sites', [])[$site])) {
-            throw new KeyBrokerException('Request refused.', 403);
+            throw new KeyBrokerException(self::REQUEST_REFUSED, 403);
         }
         KeyBrokerPayload::assertString($data, 'subject', 191);
         $source = $this->directory->ldapSource();
         $identity = $source?->subjectIdentity($data['subject']);
         if ($identity === null) {
-            throw new KeyBrokerException('Request refused.', 403);
+            throw new KeyBrokerException(self::REQUEST_REFUSED, 403);
         }
         $nodes = $source->subjectNodes($identity);
         $this->assertSiteMember($site, $nodes);
@@ -73,7 +74,7 @@ class KeyBrokerController {
     private function assertSiteMember(string $site, array $nodes): void {
         $allowed = array_filter($nodes, fn(string $node): bool => $this->directory->isWithin($node, 'tenant:' . $site));
         if ($allowed === []) {
-            throw new KeyBrokerException('Request refused.', 403);
+            throw new KeyBrokerException(self::REQUEST_REFUSED, 403);
         }
     }
     private function listKeys(string $subject, array $nodes, string $site): array {
@@ -93,7 +94,7 @@ class KeyBrokerController {
         KeyBrokerPayload::assertString($data, 'node', 80);
         $note = $data['note'] ?? '';
         if (!is_string($note) || !in_array($data['node'], $nodes, true) || !$this->directory->isWithin($data['node'], 'tenant:' . $site)) {
-            throw new KeyBrokerException('Request refused.', 403);
+            throw new KeyBrokerException(self::REQUEST_REFUSED, 403);
         }
         $id = (new KeyAccessRequests())->add(0, $data['node'], sanitize_textarea_field($note), $subject, $site);
         return ['id' => $id, 'status' => KeyAccessRequests::PENDING];
@@ -102,7 +103,7 @@ class KeyBrokerController {
         KeyBrokerPayload::validate($data);
         $keys = (new KeyResolver($this->directory))->keysFor($nodes, 0, $subject);
         if (!isset($keys[$data['key_id']])) {
-            throw new KeyBrokerException('Request refused.', 403);
+            throw new KeyBrokerException(self::REQUEST_REFUSED, 403);
         }
         $response = ($this->generate)($data['key_id'], $data['model'], $data['body']);
         KeyUsageLedger::record($data['key_id'], 0, $data['kind'], GeminiUsage::meta($response, $data['model']), $site, $subject);

@@ -150,10 +150,12 @@ class ReferencedDocumentOverviewBuilder {
      * @param array<string,int> $debug
      */
     private function collectReferencedOverviewItem(array $reference, \WP_Post $post, bool $isSimpleFileListPage, array &$overview, array $uploadedByHash, array &$debug): void {
-        $filePath = isset($reference['file_path']) ? (string) $reference['file_path'] : '';
         $fileUrl = isset($reference['file_url']) ? (string) $reference['file_url'] : '';
         $isBrokenReference = !empty($reference['broken_reference']);
-        if ($fileUrl === '' || ($filePath === '' && !$isBrokenReference)) {
+        $filePath = $isBrokenReference
+            ? ''
+            : ReferencedAttachmentResolver::resolveSafeUploadFile((string) ($reference['file_path'] ?? ''));
+        if ($fileUrl === '' || $filePath === null) {
             return;
         }
 

@@ -18,7 +18,7 @@ class UninstallCleanup {
         }
 
         global $wpdb;
-        foreach (['geweb_ai_post_document_refs', 'geweb_ai_documents', 'geweb_ai_markdown_cache', 'geweb_ai_document_markdown_cache'] as $table) {
+        foreach (['geweb_ai_post_document_refs', 'geweb_ai_documents', 'geweb_ai_markdown_cache', 'geweb_ai_document_markdown_cache', KeyUsageLedger::TABLE] as $table) {
             $wpdb->query($wpdb->prepare('DROP TABLE IF EXISTS %i', $wpdb->prefix . $table));
         }
         foreach (self::getOptionNames('geweb_aisearch_') as $name) {
@@ -61,7 +61,7 @@ class UninstallCleanup {
     }
 
     private static function deleteSecrets(): void {
-        foreach (['geweb_aisearch_api_key_encrypted', 'geweb_aisearch_document_ai_service_account_json_encrypted'] as $prefix) {
+        foreach (['geweb_aisearch_api_key_encrypted', 'geweb_aisearch_document_ai_service_account_json_encrypted', SharedKeyStore::OPTION_KEYS] as $prefix) {
             foreach (self::getOptionNames($prefix) as $name) {
                 delete_option($name);
             }
@@ -99,5 +99,6 @@ class UninstallCleanup {
         }
         delete_metadata('user', 0, 'geweb_ai_workspace_memberships', '', true);
         delete_metadata('user', 0, UserGeminiKey::META_KEY, '', true);
+        delete_metadata('user', 0, KeyResolver::META_CHOICE, '', true);
     }
 }

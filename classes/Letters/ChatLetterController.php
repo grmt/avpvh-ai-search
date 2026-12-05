@@ -20,7 +20,11 @@ class ChatLetterController {
             if (!method_exists($provider, 'generateText')) {
                 throw new LetterException('The AI provider cannot write letters.');
             }
-            return $provider->generateText($prompt);
+            $text = $provider->generateText($prompt);
+            if (method_exists($provider, 'getLastTextMeta')) {
+                KeyUsageLedger::record(ProviderFactory::lastKeyId(), get_current_user_id(), 'letter', $provider->getLastTextMeta());
+            }
+            return $text;
         };
     }
 

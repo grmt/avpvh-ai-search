@@ -58,6 +58,7 @@ class AiChatJobProcessor {
         $result = $this->debugMetaBuilder->attach($result, $context, $selectedModel, $temporaryPrompt, $excludedSources, $thoughtHistory);
         $this->appendAiResponseToConversation($fullMessages, $result);
         $this->conversationManager->recordConversationUsage($conversationId, $fullMessages, $context['summary'], $result, $provider);
+        KeyUsageLedger::record(ProviderFactory::lastKeyId(), get_current_user_id(), 'chat', is_array($result['meta'] ?? null) ? $result['meta'] : []);
         $this->markJobCompleted($job, $result, $context);
     }
 

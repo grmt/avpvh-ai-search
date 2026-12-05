@@ -50,6 +50,9 @@ class Gemini implements AIProviderInterface {
      */
     private $streamProgressCallback = null;
 
+    /** @var array<string,mixed> Model, usage and estimated cost of the last generateText() call. */
+    private array $lastTextMeta = [];
+
     /** Set when answers come from the shared passage index instead of the File Search store. */
     private ?PassageContext $passageContext = null;
 
@@ -201,7 +204,14 @@ class Gemini implements AIProviderInterface {
             'POST',
             $this->getHttpTimeoutSeconds($requestModel)
         );
+        $usage = $this->extractUsageMetadata($result);
+        $this->lastTextMeta = ['model' => $requestModel, 'usage' => $usage, 'estimated_cost_usd' => $this->estimateTextGenerationCost($usage, $requestModel) ?? 0.0];
         return trim($this->extractCandidateText($result));
+    }
+
+    /** @return array<string,mixed> Model, usage and estimated cost of the last generateText() call. */
+    public function getLastTextMeta(): array {
+        return $this->lastTextMeta;
     }
 
     /**

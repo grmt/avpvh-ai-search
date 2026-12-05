@@ -534,3 +534,52 @@ mark.geweb-ai-find-mark--current {
 .geweb-ai-find-bar-button:focus-visible {
     background: rgba(245, 158, 11, 0.2);
 }
+
+/* Shared Gemini keys: the management page for group admins. */
+.geweb-ai-keys-page {
+    max-width: 960px;
+    margin: 24px auto;
+    padding: 0 16px;
+}
+.geweb-ai-keys-notice {
+    padding: 8px 12px;
+    border-left: 4px solid #2563eb;
+    background: #eff6ff;
+}
+.geweb-ai-keys-key,
+.geweb-ai-keys-request {
+    margin: 0 0 16px;
+    padding: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+}
+.geweb-ai-keys-form {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin: 4px 8px 4px 0;
+}
+.geweb-ai-keys-usage {
+    width: 100%;
+    border-collapse: collapse;
+}
+.geweb-ai-keys-usage th,
+.geweb-ai-keys-usage td {
+    padding: 4px 8px;
+    border-bottom: 1px solid #e2e8f0;
+    text-align: left;
+}
+.geweb-ai-keys-usage td:nth-child(n+3) {
+    text-align: right;
+}
+/* Labels for screen readers only, also on themes without this class. */
+.geweb-ai-user-key .screen-reader-text,
+.geweb-ai-keys-page .screen-reader-text {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}

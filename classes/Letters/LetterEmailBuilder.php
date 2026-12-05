@@ -50,7 +50,7 @@ class LetterEmailBuilder {
             $baseName = basename($attachment['path']);
             $asciiName = self::asciiFileName($baseName);
             $lines[] = '--' . $mixed;
-            $lines[] = 'Content-Type: ' . $attachment['mime'] . '; name="' . $asciiName . '"';
+            $lines[] = 'Content-Type: ' . self::attachmentMime($attachment['mime']) . '; name="' . $asciiName . '"';
             $lines[] = self::BASE64_ENCODING;
             // RFC 2231: the exact name, percent-encoded, next to a plain ASCII fallback.
             $lines[] = 'Content-Disposition: attachment; filename="' . $asciiName . '"; filename*=UTF-8\'\'' . rawurlencode($baseName);
@@ -88,6 +88,18 @@ class LetterEmailBuilder {
             $attachments[$path] = ['path' => $path, 'mime' => $mime !== '' ? $mime : 'application/octet-stream'];
         }
         return [array_values($attachments), $linkedOnly];
+    }
+
+    /**
+     * Only MIME tokens may enter the attachment header.
+     *
+     * @psalm-taint-escape html
+     * @psalm-taint-escape has_quotes
+     * @psalm-taint-escape header
+     */
+    private static function attachmentMime(string $mime): string {
+        return preg_match('/^[a-z\d][a-z\d.+_-]*\/[a-z\d][a-z\d.+_-]*$/iD', $mime)
+            ? $mime : 'application/octet-stream';
     }
 
     private static function localFile(string $url): ?string {

@@ -76,6 +76,82 @@ final class SecurityRegressionTest extends TestCase {
         }
     }
 
+    public function testAttachmentDisplayNamesPreservePathsAndDeduplication(): void {
+        $dir = $GLOBALS['avpvh_test_uploads_dir'];
+        file_put_contents($dir . '/display-name.txt', 'A public document');
+        $base = 'https://example.test/wp-content/uploads/';
+        $file = $base . 'display-name.txt';
+        $missing = $base . 'missing-display-name.pdf';
+        $manager = (new ReflectionClass(Geweb\AISearch\PostIndexManager::class))->newInstanceWithoutConstructor();
+        $paths = new ReflectionMethod($manager, 'getReferencedAttachmentPaths');
+        foreach (['<a href="%s"></a>', '<link href="%s">'] as $link) {
+            $GLOBALS['security_posts'][123]->post_content = sprintf($link, $file)
+                . sprintf($link, $file . '?download=1') . sprintf($link, $missing);
+            $references = ReferencedAttachmentResolver::getReferencedAttachmentEntriesForPost(123);
+            self::assertCount(2, $references);
+            self::assertSame(realpath($dir . '/display-name.txt'), $references[0]['file_path']);
+            self::assertSame($file, $references[0]['file_url']);
+            self::assertSame('display-name.txt', $references[0]['display_name']);
+            self::assertSame('', $references[1]['file_path']);
+            self::assertSame($missing, $references[1]['file_url']);
+            self::assertSame('missing-display-name.pdf', $references[1]['display_name']);
+            self::assertSame([realpath($dir . '/display-name.txt')], $paths->invoke($manager, 123));
+        }
+        $GLOBALS['security_posts'][123]->post_content = '<a href="' . $file . '">Public document</a>';
+        self::assertSame('Public document', ReferencedAttachmentResolver::getReferencedAttachmentEntriesForPost(123)[0]['display_name']);
+    }
+
+    #[PHPUnit\Framework\Attributes\RunInSeparateProcess]
+    #[PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+    public function testOverviewPathsRequirePublicUploadsOrRegisteredSharedChats(): void {
+        $GLOBALS['avpvh_test_uploads_dir'] .= '/overview-boundary-' . bin2hex(random_bytes(5));
+        $dir = $GLOBALS['avpvh_test_uploads_dir'];
+        $root = $dir . '/private/scans/chats';
+        @mkdir($root, 0777, true);
+        file_put_contents($dir . '/overview-public.txt', 'Public document');
+        file_put_contents($root . '/shared.md', 'Shared chat');
+        file_put_contents($root . '/private.md', 'Private chat');
+        $outside = dirname($dir) . '/outside-overview.txt';
+        file_put_contents($outside, 'Outside secret');
+        if (!is_link($root . '/outside.md')) {
+            symlink($outside, $root . '/outside.md');
+        }
+        file_put_contents($root . '/manifest.json', json_encode(['files' => [
+            ['path' => 'shared.md', 'visibility' => 'internal'],
+            ['path' => 'private.md', 'visibility' => 'private'],
+            ['path' => 'outside.md', 'visibility' => 'internal'],
+        ]]));
+        $manager = (new ReflectionClass(Geweb\AISearch\ReferencedDocumentManager::class))->newInstanceWithoutConstructor();
+        $resolve = new ReflectionMethod($manager, 'resolveExistingOverviewFilePath');
+        self::assertSame(realpath($dir . '/overview-public.txt'), $resolve->invoke($manager, ['file_path' => $dir . '/overview-public.txt']));
+        foreach ([$outside, $root . '/private.md', $dir . '/absent.txt', 'php://filter/resource=' . $outside] as $path) {
+            self::assertSame('', $resolve->invoke($manager, ['file_path' => $path]));
+        }
+        self::assertSame(realpath($root . '/shared.md'), $resolve->invoke($manager, ['file_path' => $root . '/shared.md', 'managed_by_chat_library' => true]));
+        foreach ([$root . '/private.md', $outside, $dir . '/overview-public.txt', $root . '/outside.md'] as $path) {
+            self::assertSame('', $resolve->invoke($manager, ['file_path' => $path, 'managed_by_chat_library' => true]));
+        }
+    }
+
+    #[PHPUnit\Framework\Attributes\RunInSeparateProcess]
+    #[PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+    public function testEmailAttachmentsRejectMalformedMimeHeaders(): void {
+        require_once __DIR__ . '/fixtures/AttachmentMime.php';
+        file_put_contents($GLOBALS['avpvh_test_uploads_dir'] . '/mime-header.txt', 'Public text');
+        $reference = [['title' => 'Public text', 'url' => 'https://example.test/wp-content/uploads/mime-header.txt', 'text' => '']];
+        foreach (['text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'] as $mime) {
+            $GLOBALS['test_attachment_mime'] = $mime;
+            $email = Geweb\AISearch\LetterEmailBuilder::build('Public text', '# Public text', $reference);
+            self::assertStringContainsString('Content-Type: ' . $mime . '; name="mime-header.txt"', $email);
+        }
+        foreach (['', "text/plain\r\nX-Injected: yes", 'text/<script>', 'text/"plain', "text/plain\n"] as $mime) {
+            $GLOBALS['test_attachment_mime'] = $mime;
+            $email = Geweb\AISearch\LetterEmailBuilder::build('Public text', '# Public text', $reference);
+            self::assertStringContainsString('Content-Type: application/octet-stream; name="mime-header.txt"', $email);
+            self::assertStringNotContainsString('X-Injected: yes', $email);
+        }
+    }
+
     public function testBrokenOverviewNeverInspectsAnEmptyFilePath(): void {
         $store = $this->createMock(Geweb\AISearch\DocumentStore::class);
         $store->expects(self::never())->method('resolveMimeType');

@@ -1427,6 +1427,16 @@ return;
 			].join('');
 		},
 
+		buildPollingIncompleteMessage(elapsedSeconds) {
+			return [
+				'<div class="geweb-ai-error-card geweb-ai-error-card--recovery">',
+				`<div class="geweb-ai-error-card-title">${this.escapeHtml(t('requestPollingIncompleteTitle', 'Still waiting for an answer'))}</div>`,
+				`<div class="geweb-ai-error-card-body">${this.escapeHtml(t('requestPollingIncompleteBody', 'The browser has not received a final result. The server may still finish this answer. Reload this chat before sending the question again.'))}</div>`,
+				`<div class="geweb-ai-error-card-body">${this.escapeHtml(`${t('requestTimedOutElapsed', 'Elapsed time')}: ${this.formatElapsedSeconds(elapsedSeconds)}`)}</div>`,
+				'</div>',
+			].join('');
+		},
+
 		buildTransportRecoveryMessage(message, elapsedSeconds = 0) {
 			const errorHtml = this.normalizeAiErrorMessage(
 				message,
@@ -1477,9 +1487,10 @@ return;
 				return false;
 			}
 
-			const maxAttempts = Math.max(1, Number(options.maxAttempts) || 120);
+			const maxAttempts = Math.max(1, Number(options.maxAttempts) || Number.POSITIVE_INFINITY);
 			const intervalMs = Math.max(500, Number(options.intervalMs) || 2000);
 			const inactivityTimeoutMs = this.getAjaxTimeoutSecondsForModel(this.getSelectedModel()) * 1000;
+			const requestStartedAtMs = Number(options.requestStartedAtMs) || Date.now();
 			let lastActivityAtMs = Date.now();
 			let lastObservedUpdatedAt = 0;
 
@@ -1503,7 +1514,6 @@ return;
 
 					const payload = response?.data && typeof response.data === 'object' ? response.data : {};
 					const status = String(payload.status || '').trim();
-					lastActivityAtMs = Date.now();
 					this.updateLoaderFromJobProgress($loader, payload.progress);
 					const payloadUpdatedAt = Number(payload.updated_at || 0) > 0 ? Number(payload.updated_at) * 1000 : 0;
 					if (payloadUpdatedAt > 0 && payloadUpdatedAt > lastObservedUpdatedAt) {
@@ -1525,9 +1535,10 @@ return;
 			await this.handleResponse({
 				success: false,
 				data: {
-					message: t('requestTimedOut', 'The AI request timed out. Please try again.'),
+					message: t('requestPollingIncomplete', 'The browser has not received a final answer. The server may still be working.'),
 					meta: {
-						elapsed_seconds: Math.max(1, Math.round((Date.now() - lastActivityAtMs) / 1000))
+						polling_incomplete: true,
+						elapsed_seconds: this.getElapsedSeconds(requestStartedAtMs)
 					}
 				}
 			}, $loader);
@@ -2007,7 +2018,7 @@ return;
 				timeout: timeoutSeconds * 1000,
 				data: requestData,
 				success: (response) => {
-					this.handleSendAjaxSuccess(response, requestData, $loader);
+					this.handleSendAjaxSuccess(response, requestData, $loader, retryState.requestStartedAtMs);
 				},
 				error: (xhr) => {
 					this.handleSendAjaxError(xhr, requestData, $loader, userCreatedAt, retryState);
@@ -2015,7 +2026,7 @@ return;
 			});
 		},
 
-		handleSendAjaxSuccess(response, requestData, $loader) {
+		handleSendAjaxSuccess(response, requestData, $loader, requestStartedAtMs = null) {
 			if (response?.success && response?.data?.queued) {
 				const resolvedConversationId = String(response.data.conversation_id || requestData.conversation_id || '').trim();
 				if (resolvedConversationId) {
@@ -2023,7 +2034,7 @@ return;
 					this.syncFrontendPageConversationState();
 					this.syncStoredChatState();
 				}
-				this.pollAiChatJob(String(response.data.job_id || '').trim(), $loader).catch((error) => console.debug('Polling AI chat job failed.', error)); // eslint-disable-line no-console
+				this.pollAiChatJob(String(response.data.job_id || '').trim(), $loader, { requestStartedAtMs }).catch((error) => console.debug('Polling AI chat job failed.', error)); // eslint-disable-line no-console
 				return;
 			}
 
@@ -2104,7 +2115,7 @@ return;
 			const backendMeta = response?.data?.meta && typeof response.data.meta === 'object' ? response.data.meta : {};
 			const thoughts = this.mergeThoughtLists(backendMeta.thoughts, loaderThoughts);
 			return this.buildAiHistoryEntry({
-				content: this.normalizeAiErrorMessage(
+				content: backendMeta.polling_incomplete ? this.buildPollingIncompleteMessage(this.resolveElapsedSeconds(backendMeta)) : this.normalizeAiErrorMessage(
 					backendMessage,
 					t('answerError', 'Error: Unable to get response'),
 					{ elapsed_seconds: this.resolveElapsedSeconds(backendMeta) }

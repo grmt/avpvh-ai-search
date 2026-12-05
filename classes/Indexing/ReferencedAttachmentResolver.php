@@ -97,7 +97,7 @@ class ReferencedAttachmentResolver {
                 $resolved['display_name'] = $label;
             }
 
-            $key = $resolved['file_path'] !== '' ? $resolved['file_path'] : 'broken:' . $resolved['file_url'];
+            $key = $resolved['file_path'] !== '' ? $resolved['file_path'] : self::brokenReferenceKey($resolved['file_url']);
             $entries[$key] = $resolved;
         }
     }
@@ -116,7 +116,7 @@ class ReferencedAttachmentResolver {
         foreach ($urls as $url) {
             $resolved = self::resolveReferencedLocalFilePathFromUrl((string) $url);
             if ($resolved !== null) {
-                $key = $resolved['file_path'] !== '' ? $resolved['file_path'] : 'broken:' . $resolved['file_url'];
+                $key = $resolved['file_path'] !== '' ? $resolved['file_path'] : self::brokenReferenceKey($resolved['file_url']);
                 $entries[$key] = $resolved;
             }
         }
@@ -135,11 +135,21 @@ class ReferencedAttachmentResolver {
      * @return void
      */
     private static function applyReferencedAttachmentDisplayNames(array &$entries): void {
-        foreach ($entries as $filePath => $entry) {
+        foreach ($entries as $key => $entry) {
             if (empty($entry['display_name'])) {
-                $entries[$filePath]['display_name'] = basename((string) $filePath);
+                $entries[$key]['display_name'] = basename($entry['file_path'] !== '' ? $entry['file_path'] : $entry['file_url']);
             }
         }
+    }
+
+    /**
+     * A deduplication key made from a fixed prefix and a hexadecimal digest.
+     *
+     * @psalm-taint-escape file
+     * @psalm-taint-escape ssrf
+     */
+    private static function brokenReferenceKey(string $url): string {
+        return 'broken:' . hash('sha256', $url);
     }
 
     private static function normalizeReferencedUrl(string $url): string {

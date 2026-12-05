@@ -16,7 +16,7 @@ class ChatLetterController {
     /** @param (callable(string):string)|null $generate Writes the letter for a prompt; defaults to the AI provider. */
     public function __construct(?callable $generate = null) {
         $this->generate = $generate ?? static function (string $prompt): string {
-            $provider = ProviderFactory::makeForCurrentUser();
+            $provider = ProviderFactory::makeForCurrentUser('letter');
             if (!method_exists($provider, 'generateText')) {
                 throw new LetterException('The AI provider cannot write letters.');
             }

@@ -83,10 +83,9 @@ class KeyManagementView {
         ?>
         <h2><?php echo esc_html__('Requests', 'avpvh-ai-search'); ?></h2>
         <?php foreach ($pending as $request): ?>
-            <?php $user = get_userdata($request['user_id']); ?>
             <div class="geweb-ai-keys-request">
                 <p>
-                    <strong><?php echo esc_html($user ? $user->display_name : '#' . $request['user_id']); ?></strong>
+                    <strong><?php echo esc_html($this->requestLabel($request)); ?></strong>
                     — <?php echo esc_html($this->directory->label($request['node'])); ?>
                     <?php if ($request['note'] !== ''): ?><br><em><?php echo esc_html($request['note']); ?></em><?php endif; ?>
                 </p>
@@ -134,8 +133,8 @@ class KeyManagementView {
                     <select name="target" required>
                         <optgroup label="<?php echo esc_attr__('Groups (and everything below)', 'avpvh-ai-search'); ?>"><?php $this->nodeOptions($below, 'group:'); ?></optgroup>
                         <optgroup label="<?php echo esc_attr__('Members', 'avpvh-ai-search'); ?>">
-                            <?php foreach ($this->directory->membersWithin($key['node']) as $memberId => $name): ?>
-                                <option value="<?php echo esc_attr('user:' . $memberId); ?>"><?php echo esc_html($name); ?></option>
+                            <?php foreach ($this->directory->memberTargetsWithin($key['node']) as $target => $name): ?>
+                                <option value="<?php echo esc_attr($target); ?>"><?php echo esc_html($name); ?></option>
                             <?php endforeach; ?>
                         </optgroup>
                     </select>
@@ -150,8 +149,20 @@ class KeyManagementView {
         <?php
     }
 
+    private function requestLabel(array $request): string {
+        $subject = (string) ($request['subject'] ?? '');
+        $user = get_userdata((int) $request['user_id']);
+        $identity = $subject !== '' ? $this->directory->ldapSource()?->subjectIdentity($subject) : null;
+        $name = $identity['name'] ?? ($user ? $user->display_name : '#' . $request['user_id']);
+        return $name . ($subject !== '' ? ' (' . $subject . ')' : '') . (!empty($request['site']) ? ' · ' . $request['site'] : '');
+    }
+
     /** @param array{type:string,target:string} $grant */
     private function grantLabel(array $grant): string {
+        if ($grant['type'] === SharedKeyStore::GRANT_SUBJECT) {
+            $identity = $this->directory->ldapSource()?->subjectIdentity($grant['target']);
+            return $identity !== null ? $identity['name'] . ' (' . $grant['target'] . ')' : $grant['target'];
+        }
         if ($grant['type'] === SharedKeyStore::GRANT_USER) {
             $user = get_userdata((int) $grant['target']);
             return $user ? $user->display_name : '#' . $grant['target'];
@@ -185,6 +196,7 @@ class KeyManagementView {
         <table class="geweb-ai-keys-usage">
             <thead><tr>
                 <th><?php echo esc_html__('Key', 'avpvh-ai-search'); ?></th><th><?php echo esc_html__('Member', 'avpvh-ai-search'); ?></th>
+                <th><?php echo esc_html__('Site', 'avpvh-ai-search'); ?></th>
                 <th><?php echo esc_html__('Requests', 'avpvh-ai-search'); ?></th><th><?php echo esc_html__('Input tokens', 'avpvh-ai-search'); ?></th>
                 <th><?php echo esc_html__('Output tokens', 'avpvh-ai-search'); ?></th><th><?php echo esc_html__('Estimated cost (USD)', 'avpvh-ai-search'); ?></th>
             </tr></thead>
@@ -193,7 +205,8 @@ class KeyManagementView {
                 <?php $user = get_userdata($row['user_id']); ?>
                 <tr>
                     <td><?php echo esc_html((string) ($keys[$row['key_id']]['label'] ?? $row['key_id'])); ?></td>
-                    <td><?php echo esc_html($user ? $user->display_name : '#' . $row['user_id']); ?></td>
+                    <td><?php echo esc_html($user ? $user->display_name : ($row['subject'] ?? '#' . $row['user_id'])); ?></td>
+                    <td><?php echo esc_html($row['site'] ?? ''); ?></td>
                     <td><?php echo esc_html(number_format_i18n($row['requests'])); ?></td>
                     <td><?php echo esc_html(number_format_i18n($row['input_tokens'])); ?></td>
                     <td><?php echo esc_html(number_format_i18n($row['output_tokens'])); ?></td>

@@ -27,7 +27,7 @@ $GLOBALS['security_user'] = $input['user'];
 $GLOBALS['security_caps'] = [];
 $GLOBALS['security_user_meta'] = [4 => ['geweb_ai_workspace_memberships' => [['workspace_id' => 'board', 'role' => 'admin']]]];
 $GLOBALS['security_users'] = [new WP_User(4, 'Board admin')];
-$GLOBALS['avpvh_test_options'] = ['geweb_ai_workspace_definitions' => ['board' => ['workspace_id' => 'board', 'name' => 'Board']]];
+$GLOBALS['avpvh_test_options'] = [Geweb\AISearch\KeyUsageLedger::SCHEMA_OPTION => '2', 'geweb_ai_workspace_definitions' => ['board' => ['workspace_id' => 'board', 'name' => 'Board']]];
 $GLOBALS['wpdb'] = new wpdb();
 $GLOBALS['wpdb']->script = [['/^SHOW TABLES LIKE/', 'wp_geweb_ai_key_usage']];
 if (!empty($input['seed_key'])) {

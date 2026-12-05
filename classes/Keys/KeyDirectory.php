@@ -16,33 +16,33 @@ defined('ABSPATH') || exit;
  * Node ids: "tenant:<tenant id>" and "ws:<workspace id>".
  */
 class KeyDirectory {
-    /** @var array<string,array{label:string,parent:string}> */
     private array $nodes = [];
-    /** @var array<string,string> tenant node => its admin group */
-    private array $tenantAdminGroups = [];
-    private string $siteTenantNode = '';
-    private string $memberGroup = '';
-    /** @var callable(int):array<int,string> */
-    private $userGroups;
-    private WorkspaceMembershipService $memberships;
+    /** @var KeyTreeSource[] */
+    private array $sources;
 
-    /**
-     * @param array{tenant_id:string,ancestors:array<int,string>,admin_group:string,ancestor_admin_groups:array<int,string>,member_group:string}|null $tenant
-     * @param (callable(int):array<int,string>)|null $userGroups Directory groups of a user.
-     */
-    public function __construct(?array $tenant = null, ?callable $userGroups = null, ?WorkspaceRegistry $registry = null, ?WorkspaceMembershipService $memberships = null) {
-        $this->userGroups = $userGroups ?? static fn(int $userId): array => [];
-        $this->memberships = $memberships ?? new WorkspaceMembershipService();
+    /** Preserve phase A constructor arguments; sources optionally replace them. */
+    public function __construct(?array $tenant = null, ?callable $userGroups = null, ?WorkspaceRegistry $registry = null, ?WorkspaceMembershipService $memberships = null, ?array $sources = null) {
+        $this->sources = $sources ?? $this->legacySources($tenant, $userGroups, $registry, $memberships);
+        foreach ($this->sources as $source) {
+            $this->nodes += $source->nodes();
+        }
+    }
+
+    private function legacySources(?array $tenant, ?callable $groups, ?WorkspaceRegistry $registry, ?WorkspaceMembershipService $memberships): array {
+        $sources = [];
         if ($tenant !== null && $tenant['tenant_id'] !== '') {
-            $this->addTenantNodes($tenant);
+            $sources[] = new TenantChainKeyTreeSource($tenant, $groups ?? static fn(int $id): array => []);
         }
-        foreach (($registry ?? new WorkspaceRegistry())->getWorkspaceDefinitions() as $workspaceId => $definition) {
-            $this->nodes['ws:' . $workspaceId] = ['label' => (string) $definition['name'], 'parent' => $this->siteTenantNode];
-        }
+        $sources[] = new WorkspaceKeyTreeSource($tenant !== null ? 'tenant:' . $tenant['tenant_id'] : '', $registry, $memberships);
+        return $sources;
     }
 
     /** The tree of this site: from AV-PvH Members in tenant mode, else flat. */
     public static function current(): self {
+        $settings = KeyTenantConfig::current();
+        if ($settings->present()) {
+            return self::configured($settings);
+        }
         $tenant = null;
         $userGroups = null;
         if (class_exists('AVPVH_Tenant_Config') && class_exists('AVPVH_Tenant_SSO')) {
@@ -61,19 +61,29 @@ class KeyDirectory {
         return new self($tenant, $userGroups);
     }
 
-    /** @param array{tenant_id:string,ancestors:array<int,string>,admin_group:string,ancestor_admin_groups:array<int,string>,member_group:string} $tenant */
-    private function addTenantNodes(array $tenant): void {
-        $chain = array_merge(array_values($tenant['ancestors']), [$tenant['tenant_id']]);
-        $adminGroups = array_merge(array_values($tenant['ancestor_admin_groups']), [$tenant['admin_group']]);
+    public static function configured(KeyTenantConfig $settings, ?LdapDirectory $ldap = null): self {
+        $sources = [];
         $parent = '';
-        foreach ($chain as $index => $tenantId) {
-            $node = 'tenant:' . $tenantId;
-            $this->nodes[$node] = ['label' => $tenantId, 'parent' => $parent];
-            $this->tenantAdminGroups[$node] = (string) ($adminGroups[$index] ?? '');
-            $parent = $node;
+        if ($settings->valid()) {
+            $parent = 'tenant:' . $settings->get('site_tenant');
+            $directory = $settings->get('directory');
+            if (is_array($directory)) {
+                $sources[] = new LdapTreeSource($settings, $ldap ?? new LdapDirectory(new NativeLdapAdapter($directory), $directory['base_dn']));
+            } elseif ($settings->get('broker') !== null) {
+                $sources[] = new TenantMapKeyTreeSource($settings->get('tenants'));
+            }
         }
-        $this->siteTenantNode = $parent;
-        $this->memberGroup = $tenant['member_group'];
+        $sources[] = new WorkspaceKeyTreeSource($sources !== [] ? $parent : '');
+        return new self(sources: $sources);
+    }
+
+    public function ldapSource(): ?LdapTreeSource {
+        foreach ($this->sources as $source) {
+            if ($source instanceof LdapTreeSource) {
+                return $source;
+            }
+        }
+        return null;
     }
 
     /** @return array<string,array{label:string,parent:string}> */
@@ -118,15 +128,10 @@ class KeyDirectory {
             return [];
         }
         $nodes = [];
-        if ($this->siteTenantNode !== '' && in_array($this->memberGroup, ($this->userGroups)($userId), true)) {
-            $nodes[] = $this->siteTenantNode;
+        foreach ($this->sources as $source) {
+            $nodes = array_merge($nodes, $source->memberNodes($userId));
         }
-        foreach ($this->memberships->getUserWorkspaceIds($userId) as $workspaceId) {
-            if (isset($this->nodes['ws:' . $workspaceId])) {
-                $nodes[] = 'ws:' . $workspaceId;
-            }
-        }
-        return $nodes;
+        return array_values(array_unique($nodes));
     }
 
     /**
@@ -143,16 +148,8 @@ class KeyDirectory {
             return array_keys($this->nodes);
         }
         $direct = [];
-        $groups = ($this->userGroups)($userId);
-        foreach ($this->tenantAdminGroups as $node => $adminGroup) {
-            if ($adminGroup !== '' && in_array($adminGroup, $groups, true)) {
-                $direct[] = $node;
-            }
-        }
-        foreach (array_keys($this->nodes) as $node) {
-            if (str_starts_with($node, 'ws:') && $this->memberships->userCanAdminWorkspace($userId, substr($node, 3))) {
-                $direct[] = $node;
-            }
+        foreach ($this->sources as $source) {
+            $direct = array_merge($direct, $source->directAdminNodes($userId));
         }
         return array_values(array_filter(array_keys($this->nodes), fn(string $node): bool => array_intersect($this->lineage($node), $direct) !== []));
     }
@@ -178,4 +175,17 @@ class KeyDirectory {
         }
         return $members;
     }
+    /** All eligible grant targets with collision-free, typed references. */
+    public function memberTargetsWithin(string $node): array {
+        $members = [];
+        foreach (array_keys($this->nodes) as $candidate) {
+            if ($this->isWithin($candidate, $node)) {
+                foreach ($this->sources as $source) {
+                    $members += $source->membersOf($candidate);
+                }
+            }
+        }
+        return $members;
+    }
+
 }

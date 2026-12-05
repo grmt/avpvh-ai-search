@@ -62,10 +62,70 @@ jobs:
         PluginCheck.CodeAnalysis.Offloading.OffloadedContent
         plugin_updater_detected
 
+  # LDAP expansion is tested against a disposable directory on both PHP versions.
+  directory-tests:
+    name: "PHPUnit and LDAP (PHP ${{ matrix.php }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.4", "8.5"]
+    services:
+      ldap:
+        image: osixia/openldap@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28
+        env:
+          LDAP_ORGANISATION: Example
+          LDAP_DOMAIN: example.test
+          LDAP_ADMIN_PASSWORD: fixture-only-password
+          LDAP_TLS: "false"
+        ports:
+          - 13891:389
+        options: >-
+          --health-cmd="ldapsearch -x -H ldap://localhost -b '' -s base namingContexts"
+          --health-interval=2s --health-timeout=5s --health-retries=30
+    env:
+      AI_TEST_LDAP_URL: ldap://127.0.0.1:13891
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: ldap
+          coverage: ${{ matrix.php == '8.4' && 'pcov' || 'none' }}
+      - name: "Install Composer dependencies"
+        run: composer install -n --prefer-dist --no-progress
+      - name: "PHPUnit including native LDAP"
+        run: |
+          if [ "${{ matrix.php }}" = "8.4" ]; then
+            vendor/bin/phpunit --coverage-clover coverage-wordpress.xml
+            php -r '$p="coverage-wordpress.xml"; file_put_contents($p, str_replace(getcwd()."/", "", file_get_contents($p)));'
+          else
+            vendor/bin/phpunit
+          fi
+      - name: "Upload coverage to Codecov"
+        if: matrix.php == '8.4'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+        with:
+          use_oidc: true
+          files: coverage-wordpress.xml
+          fail_ci_if_error: false
+      - name: "Keep coverage for SonarQube Cloud"
+        if: matrix.php == '8.4'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-wordpress
+          path: coverage-wordpress.xml
+          retention-days: 1
+
   # Shared tests, coverage (Codecov OIDC) and SonarQube Cloud analysis.
   quality:
     name: "Quality"
-    uses: grmt/wp-plugin-ci/.github/workflows/quality.yml@3cad326de13d0e8db710441bd77b0ea638f786a8
+    needs: directory-tests
+    uses: grmt/wp-plugin-ci/.github/workflows/quality.yml@9f3b44b867b9dc2af0b4d64d0081fdf32a0de735
     permissions:
       contents: read
       id-token: write
@@ -73,6 +133,8 @@ jobs:
     secrets:
       SONAR_TOKEN: ${{ github.event_name != 'workflow_dispatch' && secrets.SONAR_TOKEN || '' }}
     with:
+      phpunit: false
+      caller-coverage: true
       sonar-exclusions: "libs/**,languages/**,scripts/**"
 
   # This plugin's own checks.

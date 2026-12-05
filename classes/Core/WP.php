@@ -63,6 +63,8 @@ class WP {
         (new ChatLetterController())->registerHooks();
         (new UserGeminiKeyController())->registerHooks();
         (new KeyManagementController())->registerHooks();
+        add_action('admin_notices', [KeyTenantConfig::class, 'adminNotice']);
+        add_action('rest_api_init', [KeyBrokerController::class, 'register']);
         (new PassageIndex())->registerHooks();
         (new PassageIndexAdminController())->registerHooks();
         AdminSetupChecklist::registerHooks();

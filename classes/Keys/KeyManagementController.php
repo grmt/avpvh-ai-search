@@ -128,8 +128,8 @@ class KeyManagementController {
         [$type, $value] = array_pad(explode(':', $target, 2), 2, '');
         if ($type === SharedKeyStore::GRANT_GROUP && $this->directory->exists($value) && $this->directory->isWithin($value, $key['node'])) {
             $this->store->grant($keyId, SharedKeyStore::GRANT_GROUP, $value, $userId);
-        } elseif ($type === SharedKeyStore::GRANT_USER && isset($this->directory->membersWithin($key['node'])[(int) $value])) {
-            $this->store->grant($keyId, SharedKeyStore::GRANT_USER, (string) (int) $value, $userId);
+        } elseif (in_array($type, [SharedKeyStore::GRANT_USER, SharedKeyStore::GRANT_SUBJECT], true) && isset($this->directory->memberTargetsWithin($key['node'])[$target])) {
+            $this->store->grant($keyId, $type, $value, $userId);
         } else {
             throw new \InvalidArgumentException(__('A key can only be made available to its own group, groups below it, or their members.', 'avpvh-ai-search'));
         }
@@ -151,9 +151,28 @@ class KeyManagementController {
         if (!$this->directory->isWithin($request['node'], $key['node'])) {
             throw new \InvalidArgumentException(__('Choose a key of this group or of a group above it.', 'avpvh-ai-search'));
         }
-        $this->store->grant($keyId, SharedKeyStore::GRANT_USER, (string) $request['user_id'], $userId);
+        $subject = (string) ($request['subject'] ?? '');
+        $type = $subject !== '' ? SharedKeyStore::GRANT_SUBJECT : SharedKeyStore::GRANT_USER;
+        $target = $subject !== '' ? $subject : (string) $request['user_id'];
+        $this->assertRequestMember($request, $key['node']);
+        $this->store->grant($keyId, $type, $target, $userId);
         $this->requests->decide($requestId, KeyAccessRequests::APPROVED, $userId);
         return __('Request approved.', 'avpvh-ai-search');
+    }
+
+    private function assertRequestMember(array $request, string $keyNode): void {
+        $subject = (string) ($request['subject'] ?? '');
+        if ($subject === '') {
+            $nodes = $this->directory->memberNodes((int) $request['user_id']);
+        } else {
+            $source = $this->directory->ldapSource();
+            $identity = $source?->subjectIdentity($subject);
+            $nodes = $identity !== null ? $source->subjectNodes($identity) : [];
+        }
+        $within = array_filter($nodes, fn(string $node): bool => $this->directory->isWithin($node, $keyNode));
+        if (!in_array($request['node'], $nodes, true) || $within === []) {
+            throw new \InvalidArgumentException(__('This member no longer belongs to the group.', 'avpvh-ai-search'));
+        }
     }
 
     /** @return array{id:string,label:string,node:string,secret:string,created_by:int,created_at:int} */
@@ -176,7 +195,10 @@ class KeyManagementController {
     public function ajaxChoose(): void {
         check_ajax_referer(UserGeminiKeyController::NONCE_ACTION, 'nonce');
         $userId = get_current_user_id();
-        $choice = isset($_POST['choice']) ? sanitize_key(wp_unslash($_POST['choice'])) : '';
+        $choice = isset($_POST['choice']) && is_string($_POST['choice']) ? wp_unslash($_POST['choice']) : '';
+        if (!preg_match('/^(?:own|(?:b:)?k[a-z0-9]+)$/D', $choice)) {
+            wp_send_json_error(['message' => __('Invalid key choice.', 'avpvh-ai-search')], 400);
+        }
         if ($userId <= 0 || !(new KeyResolver($this->directory, $this->store))->choose($userId, $choice)) {
             wp_send_json_error(['message' => __('This key is not available to you.', 'avpvh-ai-search')], 403);
         }
@@ -188,11 +210,26 @@ class KeyManagementController {
         check_ajax_referer(UserGeminiKeyController::NONCE_ACTION, 'nonce');
         $userId = get_current_user_id();
         $node = isset($_POST['node']) ? sanitize_text_field(wp_unslash($_POST['node'])) : '';
+        $broker = KeyBrokerClient::current();
+        if ($userId > 0 && $broker !== null && str_starts_with($node, 'tenant:')) {
+            $this->requestBroker($broker, $userId, $node);
+        }
         if ($userId <= 0 || !in_array($node, $this->directory->memberNodes($userId), true)) {
             wp_send_json_error(['message' => __('You can only ask in a group you belong to.', 'avpvh-ai-search')], 403);
         }
         $note = isset($_POST['note']) ? sanitize_textarea_field(wp_unslash($_POST['note'])) : '';
-        $this->requests->add($userId, $node, $note);
+        $identity = $this->directory->ldapSource()?->identity($userId);
+        $this->requests->add($userId, $node, $note, $identity['subject'] ?? '');
         wp_send_json_success(['message' => __('Your request was sent to the group admins.', 'avpvh-ai-search')]);
     }
+    private function requestBroker(KeyBrokerClient $broker, int $userId, string $node): never {
+        $note = isset($_POST['note']) && is_string($_POST['note']) ? sanitize_textarea_field(wp_unslash($_POST['note'])) : '';
+        try {
+            $broker->call('requests', ['subject' => KeyBrokerClient::subject($userId), 'node' => $node, 'note' => mb_substr($note, 0, 500)]);
+        } catch (KeyBrokerException $error) {
+            wp_send_json_error(['message' => __('The access request could not be sent. Please try again.', 'avpvh-ai-search')], 503);
+        }
+        wp_send_json_success(['message' => __('Your request was sent to the group admins.', 'avpvh-ai-search')]);
+    }
+
 }

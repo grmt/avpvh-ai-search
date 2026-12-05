@@ -15,10 +15,12 @@ class KeyResolver {
 
     private KeyDirectory $directory;
     private SharedKeyStore $store;
+    private ?KeyBrokerClient $broker;
 
-    public function __construct(?KeyDirectory $directory = null, ?SharedKeyStore $store = null) {
+    public function __construct(?KeyDirectory $directory = null, ?SharedKeyStore $store = null, ?KeyBrokerClient $broker = null) {
         $this->directory = $directory ?? KeyDirectory::current();
         $this->store = $store ?? new SharedKeyStore();
+        $this->broker = $broker ?? KeyBrokerClient::current();
     }
 
     /**
@@ -31,21 +33,40 @@ class KeyResolver {
         if ($userId <= 0) {
             return [];
         }
+        $identity = $this->directory->ldapSource()?->identity($userId);
+        $keys = $this->keysFor($this->directory->memberNodes($userId), $userId, $identity['subject'] ?? '');
+        foreach ($this->brokerListing($userId)['keys'] as $key) {
+            $id = 'b:' . $key['id'];
+            $keys[$id] = ['id' => $id, 'label' => $key['label'], 'group_label' => $key['group_label']];
+        }
+        return $keys;
+    }
+
+    /** Shared entitlement logic for local users and broker subjects. */
+    public function keysFor(array $memberNodes, int $userId = 0, string $subject = ''): array {
         $reach = [];
-        foreach ($this->directory->memberNodes($userId) as $node) {
+        foreach ($memberNodes as $node) {
             $reach = array_merge($reach, $this->directory->lineage($node));
         }
         $keys = $this->store->keys();
         $available = [];
+        $configured = KeyTenantConfig::current()->present();
         foreach ($this->store->grants() as $grant) {
-            $applies = $grant['type'] === SharedKeyStore::GRANT_USER
-                ? (int) $grant['target'] === $userId
-                : in_array($grant['target'], $reach, true);
-            if ($applies && isset($keys[$grant['key_id']])) {
-                $available[$grant['key_id']] = $keys[$grant['key_id']];
+            $key = $keys[$grant['key_id']] ?? null;
+            if ($key !== null && (!$configured || $this->directory->exists($key['node'])) && $this->grantApplies($grant, $key, $reach, $userId, $subject)) {
+                $available[$grant['key_id']] = $key;
             }
         }
         return $available;
+    }
+
+    private function grantApplies(array $grant, array $key, array $reach, int $userId, string $subject): bool {
+        return match ($grant['type']) {
+            SharedKeyStore::GRANT_USER => $userId > 0 && (int) $grant['target'] === $userId,
+            SharedKeyStore::GRANT_SUBJECT => $subject !== '' && $grant['target'] === $subject && in_array($key['node'], $reach, true),
+            SharedKeyStore::GRANT_GROUP => in_array($grant['target'], $reach, true),
+            default => false,
+        };
     }
 
     /** The user's own pick ('own' or a shared key id), '' when they made none. */
@@ -69,13 +90,31 @@ class KeyResolver {
      *
      * @return array{key_id:string,api_key:string}|null key_id is 'own' or a shared key id
      */
-    public function resolve(int $userId): ?array {
+    public function resolve(int $userId, string $kind = 'chat'): ?array {
         $keyId = $userId > 0 ? $this->activeKeyId($userId) : '';
         if ($keyId === '') {
             return null;
         }
+        if (str_starts_with($keyId, 'b:') && $this->broker !== null) {
+            return ['key_id' => $keyId, 'transport' => new KeyBrokerTransport($this->broker, KeyBrokerClient::subject($userId), substr($keyId, 2), $kind)];
+        }
         $apiKey = $keyId === self::OWN ? UserGeminiKey::get($userId) : $this->store->apiKey($keyId);
         return $apiKey !== '' ? ['key_id' => $keyId, 'api_key' => $apiKey] : null;
+    }
+
+    public function requestNodes(int $userId): array {
+        $nodes = [];
+        foreach ($this->directory->memberNodes($userId) as $node) {
+            $nodes[$node] = $this->directory->label($node);
+        }
+        foreach ($this->brokerListing($userId)['request_nodes'] as $node) {
+            $nodes[$node['id']] = $node['label'];
+        }
+        return $nodes;
+    }
+
+    private function brokerListing(int $userId): array {
+        return $this->broker?->listing(KeyBrokerClient::subject($userId)) ?? ['keys' => [], 'request_nodes' => []];
     }
 
     /** The pick when it is still valid; else the own key, or the only shared key there is; else ''. */
@@ -83,6 +122,9 @@ class KeyResolver {
         $hasOwn = UserGeminiKey::has($userId);
         $shared = $this->availableSharedKeys($userId);
         $choice = $this->choice($userId);
+        if ($choice !== '' && $choice !== self::OWN && !isset($shared[$choice]) && KeyTenantConfig::current()->present()) {
+            return '';
+        }
         $valid = ($choice === self::OWN && $hasOwn) || ($choice !== self::OWN && isset($shared[$choice]));
         if ($valid) {
             $keyId = $choice;

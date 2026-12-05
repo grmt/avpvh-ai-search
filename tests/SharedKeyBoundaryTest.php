@@ -27,6 +27,7 @@ final class SharedKeyBoundaryTest extends TestCase {
         $GLOBALS['security_posts'] = [];
         $GLOBALS['security_post_meta'] = [];
         $GLOBALS['avpvh_test_options'] = [
+            KeyUsageLedger::SCHEMA_OPTION => '2',
             'geweb_ai_workspace_definitions' => ['board' => ['workspace_id' => 'board', 'name' => 'Board']],
             'geweb_aisearch_model' => 'gemini-2.5-flash',
         ];
@@ -145,9 +146,8 @@ final class SharedKeyBoundaryTest extends TestCase {
     }
 
     public function testUsageSchemaIsCreatedOnFirstSharedRequest(): void {
-        $flag = new ReflectionProperty(KeyUsageLedger::class, 'schemaEnsured');
-        $saved = $flag->getValue();
-        $flag->setValue(null, false);
+        $saved = get_option(KeyUsageLedger::SCHEMA_OPTION);
+        delete_option(KeyUsageLedger::SCHEMA_OPTION);
         $GLOBALS['wpdb']->script = [];
         $upgrade = ABSPATH . 'wp-admin/includes/upgrade.php';
         if (!is_file($upgrade)) {
@@ -161,8 +161,9 @@ final class SharedKeyBoundaryTest extends TestCase {
             self::assertCount(2, $GLOBALS['wpdb']->writes);
             self::assertSame(5, $GLOBALS['wpdb']->writes[0][1]['output_tokens']);
             self::assertSame(0, $GLOBALS['wpdb']->writes[1][1]['input_tokens']);
+            self::assertSame('2', get_option(KeyUsageLedger::SCHEMA_OPTION));
         } finally {
-            $flag->setValue(null, $saved);
+            update_option(KeyUsageLedger::SCHEMA_OPTION, $saved);
         }
     }
 

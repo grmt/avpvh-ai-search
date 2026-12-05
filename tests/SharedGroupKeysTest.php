@@ -32,7 +32,7 @@ final class SharedGroupKeysTest extends TestCase {
         ];
         $GLOBALS['security_users'] = [new WP_User(2, 'Member'), new WP_User(3, 'VvE admin'), new WP_User(4, 'Board admin'), new WP_User(6, 'Outsider')];
         $GLOBALS['security_http'] = [];
-        $GLOBALS['avpvh_test_options'] = ['geweb_ai_workspace_definitions' => ['board' => ['workspace_id' => 'board', 'name' => 'Board']]];
+        $GLOBALS['avpvh_test_options'] = [KeyUsageLedger::SCHEMA_OPTION => '2', 'geweb_ai_workspace_definitions' => ['board' => ['workspace_id' => 'board', 'name' => 'Board']]];
         $GLOBALS['wpdb'] = new wpdb();
         $_POST = [];
     }
@@ -224,12 +224,12 @@ final class SharedGroupKeysTest extends TestCase {
         KeyUsageLedger::record('', 2, 'chat', ['model' => 'm']);
         self::assertSame([], $GLOBALS['wpdb']->writes, 'own keys are the user\'s business');
         KeyUsageLedger::record('kabc', 2, 'chat', ['model' => 'gemini-flash', 'usage' => ['input_tokens' => 1200, 'output_tokens' => 300, 'thought_tokens' => 50], 'estimated_cost_usd' => 0.0012]);
-        self::assertSame(['key_id' => 'kabc', 'user_id' => 2, 'kind' => 'chat', 'model' => 'gemini-flash', 'input_tokens' => 1200, 'output_tokens' => 350, 'cost_usd' => 0.0012], array_diff_key(end($GLOBALS['wpdb']->writes)[1], ['created_at' => 0]));
+        self::assertSame(['key_id' => 'kabc', 'user_id' => 2, 'site' => '', 'subject' => '', 'kind' => 'chat', 'model' => 'gemini-flash', 'input_tokens' => 1200, 'output_tokens' => 350, 'cost_usd' => 0.0012], array_diff_key(end($GLOBALS['wpdb']->writes)[1], ['created_at' => 0]));
 
         self::assertSame([], KeyUsageLedger::totals([], 0));
         $GLOBALS['wpdb']->script[] = ['/^SELECT key_id, user_id/', [['key_id' => 'kabc', 'user_id' => '2', 'requests' => '3', 'input_tokens' => '3600', 'output_tokens' => '900', 'cost_usd' => '0.0036']]];
         $totals = KeyUsageLedger::totals(['kabc'], 100);
-        self::assertSame([['key_id' => 'kabc', 'user_id' => 2, 'requests' => 3, 'input_tokens' => 3600, 'output_tokens' => 900, 'cost_usd' => 0.0036]], $totals);
+        self::assertSame([['key_id' => 'kabc', 'user_id' => 2, 'site' => '', 'subject' => '', 'requests' => 3, 'input_tokens' => 3600, 'output_tokens' => 900, 'cost_usd' => 0.0036]], $totals);
         self::assertStringContainsString("created_at >= 100 AND key_id IN ('kabc')", (string) end($GLOBALS['wpdb']->queries));
 
         $tree = new KeyDirectory();

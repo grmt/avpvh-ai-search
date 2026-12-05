@@ -23,3 +23,4 @@
 /scripts            export-ignore
 /tests              export-ignore
 /.wp-env.json       export-ignore
+/PLAN-shared-keys-ldap-cross-site.md export-ignore

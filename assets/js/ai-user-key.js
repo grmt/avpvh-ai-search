@@ -49,6 +49,10 @@
 				const data = await post(panel, 'geweb_save_user_gemini_key', { api_key: input.value.trim() });
 				input.value = '';
 				show(data.hint || '');
+				const own = panel.querySelector('.geweb-ai-key-choice-own');
+				if (own) {
+					own.hidden = false;
+				}
 			} catch (error) {
 				fail(error);
 			}
@@ -62,8 +66,44 @@
 		});
 	}
 
+	/** The one key the answers use, and asking a group for a shared key. */
+	function bindChoice(panel) {
+		const status = panel.querySelector('.geweb-ai-user-key-status');
+		const report = (message, isError) => {
+			status.textContent = message;
+			status.classList.toggle('is-error', isError);
+		};
+		panel.querySelectorAll('input[name="geweb_ai_key_choice"]').forEach((radio) => {
+			radio.addEventListener('change', async () => {
+				try {
+					await post(panel, 'geweb_choose_gemini_key', { choice: radio.value });
+					report('Your AI answers now use: ' + (radio.labels?.[0]?.textContent.trim() || radio.value), false);
+				} catch (error) {
+					report(error.message, true);
+				}
+			});
+		});
+		const request = panel.querySelector('.geweb-ai-key-request');
+		request?.addEventListener('submit', async (event) => {
+			event.preventDefault();
+			try {
+				const data = await post(panel, 'geweb_request_gemini_key', {
+					node: request.elements.node.value,
+					note: request.elements.note.value,
+				});
+				request.elements.note.value = '';
+				report(data.message || 'Request sent.', false);
+			} catch (error) {
+				report(error.message, true);
+			}
+		});
+	}
+
 	function run() {
-		document.querySelectorAll('.geweb-ai-user-key').forEach(bind);
+		document.querySelectorAll('.geweb-ai-user-key').forEach((panel) => {
+			bind(panel);
+			bindChoice(panel);
+		});
 	}
 
 	if (document.readyState === 'loading') {

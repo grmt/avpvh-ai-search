@@ -18,13 +18,22 @@ class ProviderFactory {
         return new Gemini();
     }
 
+    /** Which key the last makeForCurrentUser() chose: 'own', a shared key id, or '' for the site's key. */
+    private static string $lastKeyId = '';
+
     /**
-     * The provider for the current user's AI answers: with their own key and
-     * the shared passage index when they saved a key, else the site's key and store.
+     * The provider for the current user's AI answers: with the key they use
+     * (their own or a shared one) over the shared passage index, else the
+     * site's key and store.
      */
     public static function makeForCurrentUser(): AIProviderInterface {
-        $userKey = UserGeminiKey::get(get_current_user_id());
-        return $userKey !== '' ? new Gemini($userKey, new PassageContext()) : new Gemini();
+        $resolved = (new KeyResolver())->resolve(get_current_user_id());
+        self::$lastKeyId = $resolved['key_id'] ?? '';
+        return $resolved !== null ? new Gemini($resolved['api_key'], new PassageContext()) : new Gemini();
+    }
+
+    public static function lastKeyId(): string {
+        return self::$lastKeyId;
     }
 
     /**

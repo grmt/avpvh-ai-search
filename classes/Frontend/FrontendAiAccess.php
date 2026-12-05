@@ -28,7 +28,7 @@ class FrontendAiAccess {
         if (!self::currentUserCanUseGeminiFrontend()) {
             return false;
         }
-        return UserGeminiKey::has(get_current_user_id())
+        return (new KeyResolver())->resolve(get_current_user_id()) !== null
             || current_user_can('manage_options')
             || self::isSharedGeminiConfigEnabled();
     }
@@ -39,7 +39,7 @@ class FrontendAiAccess {
     }
 
     public static function getMissingKeyMessage(): string {
-        return __('To ask the AI, add your own Gemini API key under "Your Gemini key" in the workspace toolbar. Questions are then billed to your key. Searching works without a key.', 'avpvh-ai-search');
+        return __('To ask the AI, choose a Gemini key under "Your Gemini key" in the workspace toolbar: your own, one your group makes available, or ask your group admin for one. Searching works without a key.', 'avpvh-ai-search');
     }
 
     public static function getFrontendDisabledMessage(): string {

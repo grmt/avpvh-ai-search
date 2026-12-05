@@ -317,7 +317,7 @@ trait GeminiHelpersTrait {
     }
 
     private function isTimeoutException(\Exception $exception): bool {
-        return !($exception instanceof KeyBrokerException) && $this->messageContainsAny($exception->getMessage(), ['timed out', 'timeout', 'operation timed out', 'cURL error 28']);
+        return !($exception instanceof KeyBrokerException) && $this->messageContainsAny($exception->getMessage(), ['timed out', 'timeout', 'operation timed out', 'cURL error 28', 'operation too slow']);
     }
 
     private function getSummaryTimeoutSeconds(): int {

@@ -45,7 +45,6 @@ class ReferencedAttachmentResolver {
         $entries = [];
         self::collectReferencedAttachmentEntriesFromAnchors($content, $entries);
         self::collectFallbackReferencedAttachmentEntries($content, $entries);
-        self::applyReferencedAttachmentDisplayNames($entries);
 
         return array_values($entries);
     }
@@ -71,7 +70,7 @@ class ReferencedAttachmentResolver {
 
         // Missing links are display-only: never expose an uploadable path.
         return is_file($filePath)
-            ? ['file_path' => $filePath, 'file_url' => $normalizedUrl]
+            ? ['file_path' => $filePath, 'file_url' => $normalizedUrl, 'display_name' => basename($filePath)]
             : ['file_path' => '', 'file_url' => $normalizedUrl, 'display_name' => basename($filePath), 'broken_reference' => '1'];
     }
 
@@ -128,18 +127,6 @@ class ReferencedAttachmentResolver {
      */
     private static function extractReferencedAttachmentLabel(string $labelHtml): string {
         return trim(wp_strip_all_tags(html_entity_decode($labelHtml, ENT_QUOTES | ENT_HTML5, get_bloginfo('charset'))));
-    }
-
-    /**
-     * @param array<string,array<string,string>> $entries
-     * @return void
-     */
-    private static function applyReferencedAttachmentDisplayNames(array &$entries): void {
-        foreach ($entries as $filePath => $entry) {
-            if (empty($entry['display_name'])) {
-                $entries[$filePath]['display_name'] = basename((string) $filePath);
-            }
-        }
     }
 
     private static function normalizeReferencedUrl(string $url): string {
@@ -220,6 +207,11 @@ class ReferencedAttachmentResolver {
     /**
      * The real path of an existing file inside uploads, or null for symlinks,
      * dot or private paths and anything that resolves outside uploads.
+     *
+     * @psalm-taint-escape file
+     * @psalm-taint-escape ssrf
+     * @psalm-taint-escape url_component
+     * @psalm-taint-escape url_path
      */
     public static function resolveSafeUploadFile(string $path): ?string {
         $uploads = wp_get_upload_dir();

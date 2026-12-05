@@ -17,10 +17,6 @@ on:
 permissions:
   contents: read
 
-env:
-  node-version: 24.16.0
-  npm-version: 11.13.0
-
 jobs:
   build:
     name: "Build"
@@ -149,14 +145,10 @@ jobs:
       - name: "Checkout"
         uses: actions/checkout@v7
 
-      - name: "Setup Node.js"
-        uses: actions/setup-node@v7
+      - name: "Set up Node.js and npm"
+        uses: grmt/wp-plugin-ci/.github/actions/setup-node-npm@a992729bd480a40e656fe2a7dbb9d1f37e60cbd8
         with:
-          node-version: ${{ env.node-version }}
           cache: npm
-
-      - name: "Pin npm version"
-        run: npm install -g npm@${{ env.npm-version }}
 
       - name: "Install NPM dependencies"
         run: npm ci --ignore-scripts
@@ -173,14 +165,10 @@ jobs:
       - name: "Checkout"
         uses: actions/checkout@v7
 
-      - name: "Setup Node.js"
-        uses: actions/setup-node@v7
+      - name: "Set up Node.js and npm"
+        uses: grmt/wp-plugin-ci/.github/actions/setup-node-npm@a992729bd480a40e656fe2a7dbb9d1f37e60cbd8
         with:
-          node-version: ${{ env.node-version }}
           cache: npm
-
-      - name: "Pin npm version"
-        run: npm install -g npm@${{ env.npm-version }}
 
       - name: "Install NPM dependencies"
         run: npm ci --ignore-scripts

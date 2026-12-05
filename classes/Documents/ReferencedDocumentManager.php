@@ -433,7 +433,17 @@ class ReferencedDocumentManager {
      */
     private function resolveExistingOverviewFilePath(array $item): string {
         $filePath = (string) ($item['file_path'] ?? '');
-        return ($filePath !== '' && file_exists($filePath)) ? $filePath : '';
+        if (empty($item['managed_by_chat_library'])) {
+            return ReferencedAttachmentResolver::resolveSafeUploadFile($filePath) ?? '';
+        }
+        // Chat files live under private storage; only registered shared chats
+        // may cross into the shared document store.
+        foreach ((new ChatArchiveRepository())->getDocuments() as $document) {
+            if ($document['file_path'] === $filePath) {
+                return $document['file_path'];
+            }
+        }
+        return '';
     }
 
     /**

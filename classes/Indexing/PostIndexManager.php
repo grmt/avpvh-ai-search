@@ -1296,8 +1296,8 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
             if (!empty($reference['broken_reference'])) {
                 continue;
             }
-            $filePath = isset($reference['file_path']) ? (string) $reference['file_path'] : '';
-            if ($filePath !== '') {
+            $filePath = ReferencedAttachmentResolver::resolveSafeUploadFile((string) ($reference['file_path'] ?? ''));
+            if ($filePath !== null) {
                 $filePaths[$filePath] = $filePath;
             }
         }

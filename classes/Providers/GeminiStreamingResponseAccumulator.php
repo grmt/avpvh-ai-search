@@ -42,6 +42,20 @@ class GeminiStreamingResponseAccumulator {
         return true;
     }
 
+    /** A thought-only or truncated stream is not a completed answer. */
+    public static function hasCompletedAnswer(array $aggregate): bool {
+        $candidate = $aggregate['candidates'][0] ?? [];
+        if (($candidate['finishReason'] ?? '') !== 'STOP') {
+            return false;
+        }
+        foreach ($candidate['content']['parts'] ?? [] as $part) {
+            if (empty($part['thought']) && trim((string) ($part['text'] ?? '')) !== '') {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * @param array<int,string> $segments
      */

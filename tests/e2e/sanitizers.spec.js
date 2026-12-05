@@ -100,3 +100,78 @@ test('source extraction and highlighting do not activate untrusted markup', asyn
 	await page.waitForTimeout(100);
 	expect(await page.evaluate(() => globalThis.securityExecutions)).toBe(0);
 });
+
+test('AI job polling continues past 120 status checks while the job progresses', async ({ page }) => {
+	const result = await page.evaluate(async () => {
+		const originalNow = Date.now;
+		const originalTimeout = globalThis.setTimeout;
+		let now = 1_000_000;
+		let polls = 0;
+		let finalResponse;
+		Date.now = () => now;
+		globalThis.setTimeout = (resolve, delay) => {
+			now += delay;
+			resolve();
+		};
+		const chat = Object.assign(Object.create(globalThis.GewebAIChat), {
+			getSelectedModel: () => 'fixture', getAjaxTimeoutSecondsForModel: () => 60,
+			setLoaderOpacity() {}, updateLoaderFromJobProgress() {},
+			async requestFrontendConversation() {
+				polls += 1;
+				return { data: { status: polls === 125 ? 'completed' : 'running', updated_at: Math.floor(now / 1000), result: { answer: 'Finished' } } };
+			},
+			async handleResponse(response) {
+				finalResponse = response;
+			},
+		});
+		try {
+			const handled = await chat.pollAiChatJob('fixture-job', null, { intervalMs: 500 });
+			return { handled, polls, response: finalResponse };
+		} finally {
+			Date.now = originalNow;
+			globalThis.setTimeout = originalTimeout;
+		}
+	});
+	expect(result.handled).toBe(true);
+	expect(result.polls).toBe(125);
+	expect(result.response.success).toBe(true);
+});
+
+test('a stale running job reports total elapsed time without claiming Google timed out', async ({ page }) => {
+	const result = await page.evaluate(async () => {
+		const originalNow = Date.now;
+		const originalTimeout = globalThis.setTimeout;
+		let now = 1_000_000;
+		let polls = 0;
+		let finalResponse;
+		Date.now = () => now;
+		globalThis.setTimeout = (resolve, delay) => {
+			now += delay;
+			resolve();
+		};
+		const chat = Object.assign(Object.create(globalThis.GewebAIChat), {
+			getSelectedModel: () => 'fixture', getAjaxTimeoutSecondsForModel: () => 2,
+			setLoaderOpacity() {}, updateLoaderFromJobProgress() {},
+			async requestFrontendConversation() {
+				polls += 1;
+				return { data: { status: 'running', updated_at: 1000 } };
+			},
+			async handleResponse(response) {
+				finalResponse = response;
+			},
+		});
+		try {
+			await chat.pollAiChatJob('fixture-job', null, { intervalMs: 500, requestStartedAtMs: now - 300_000 });
+			return { polls, meta: finalResponse.data.meta, html: chat.buildPollingIncompleteMessage(finalResponse.data.meta.elapsed_seconds) };
+		} finally {
+			Date.now = originalNow;
+			globalThis.setTimeout = originalTimeout;
+		}
+	});
+	expect(result.polls).toBeLessThanOrEqual(6);
+	expect(result.meta.polling_incomplete).toBe(true);
+	expect(result.meta.elapsed_seconds).toBeGreaterThanOrEqual(302);
+	expect(result.html).toContain('5m');
+	expect(result.html).toContain('may still finish');
+	expect(result.html).not.toContain('The AI request timed out');
+});

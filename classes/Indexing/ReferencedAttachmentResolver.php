@@ -220,9 +220,6 @@ class ReferencedAttachmentResolver {
     /**
      * The real path of an existing file inside uploads, or null for symlinks,
      * dot or private paths and anything that resolves outside uploads.
-     *
-     * @psalm-taint-escape file
-     * @psalm-taint-escape ssrf
      */
     public static function resolveSafeUploadFile(string $path): ?string {
         $uploads = wp_get_upload_dir();

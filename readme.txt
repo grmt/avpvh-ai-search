@@ -4,7 +4,7 @@ Tags: search, ai, gemini, artificial intelligence, semantic search
 Requires at least: 7.1
 Tested up to: 7.1
 Requires PHP: 8.4
-Stable tag: 3.2.0
+Stable tag: 3.3.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: avpvh-ai-search
@@ -170,6 +170,10 @@ Available filters:
 * `geweb_aisearch_ai_textarea_placeholder` - AI question textarea placeholder
 
 == Changelog ==
+
+= 3.3.0 =
+* Added: local Markdown extraction for text-native PDFs (page-by-page headings), XLSX/XLSM spreadsheets, DOCX documents, and TXT/MD/CSV files so Meilisearch passage search (`avpvh_passages`) covers uploaded referenced documents both on Gemini upload and during "Rebuild search index" without overwriting existing OCR / Document AI / Gemini Vision transcriptions.
+* Changed: removed dev-only `php-stubs/wordpress-stubs` from the shipped `vendor/` directory and loaded root `vendor/autoload.php`.
 
 = 3.2.0 =
 * Added: group admins can share Gemini API keys down their group tree with per-key usage overviews, LDAP group resolution, and cross-site key brokering for tenant sites.

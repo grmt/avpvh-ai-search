@@ -22,13 +22,14 @@ class ReferencedDocumentGeminiUploadService {
             }
         }
 
-        if ($extension === 'xlsx') {
+        if (in_array($extension, ['xlsx', 'xlsm'], true)) {
             return $this->uploadXlsxWithFallback($gemini, $filePath, $displayName, $mimeType, $fileHash);
         }
 
         error_log('geweb-ai-search: uploading referenced document to Gemini: ' . $displayName . ' (' . $mimeType . ')');
         $geminiDocName = $gemini->uploadLocalFile($filePath, $displayName, $mimeType);
         error_log('geweb-ai-search: uploaded referenced document to Gemini as ' . $geminiDocName);
+        LocalDocumentMarkdownExtractor::cacheIfMissing($filePath, basename($filePath), $fileHash, $this->resolveDocumentUrl($filePath));
 
         return $geminiDocName;
     }
@@ -72,7 +73,9 @@ class ReferencedDocumentGeminiUploadService {
     private function uploadXlsxWithFallback(AIProviderInterface $gemini, string $filePath, string $displayName, string $mimeType, string $fileHash): string {
         try {
             error_log('geweb-ai-search: [SPREADSHEET] direct upload starting for ' . $displayName);
-            return $gemini->uploadLocalFile($filePath, $displayName, $mimeType);
+            $geminiDocName = $gemini->uploadLocalFile($filePath, $displayName, $mimeType);
+            LocalDocumentMarkdownExtractor::cacheIfMissing($filePath, basename($filePath), $fileHash, $this->resolveDocumentUrl($filePath));
+            return $geminiDocName;
         } catch (\Exception $directUploadException) {
             return $this->uploadConvertedXlsxMarkdown($gemini, $filePath, $displayName, $fileHash, $directUploadException);
         }
@@ -87,7 +90,7 @@ class ReferencedDocumentGeminiUploadService {
             $markdown = (new XlsxMarkdownExtractor())->extract($filePath, basename($filePath));
             $cacheStore->saveMarkdown($fileHash, basename($filePath), $markdown);
             $markdownPath = $this->createTemporaryMarkdownFile($markdown, 'geweb_ai_xlsx_');
-            $markdownDisplayName = $this->buildMarkdownDisplayName($displayName, '/\.xlsx$/i');
+            $markdownDisplayName = $this->buildMarkdownDisplayName($displayName, '/\.xls[xm]$/i');
 
             error_log('geweb-ai-search: [SPREADSHEET] markdown conversion successful, uploading to Gemini: ' . $displayName);
             $geminiDocName = $gemini->uploadLocalFile($markdownPath, $markdownDisplayName, self::MIME_MARKDOWN);

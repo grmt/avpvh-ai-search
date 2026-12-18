@@ -38,8 +38,8 @@ class XlsxMarkdownExtractor {
         }
 
         $extension = strtolower((string) pathinfo($filePath, PATHINFO_EXTENSION));
-        if ($extension !== 'xlsx') {
-            throw new XlsxMarkdownExtractionException('Spreadsheet extractor only supports .xlsx files.');
+        if (!in_array($extension, ['xlsx', 'xlsm'], true)) {
+            throw new XlsxMarkdownExtractionException('Spreadsheet extractor only supports .xlsx and .xlsm files.');
         }
 
         $archiveEntries = $this->listArchiveEntries($filePath);

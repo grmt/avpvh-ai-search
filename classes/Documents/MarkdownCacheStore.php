@@ -59,7 +59,7 @@ class MarkdownCacheStore {
         self::install();
     }
 
-    public function saveMarkdown(int $postId, string $markdown): void {
+    public function saveMarkdown(int $postId, string $markdown, bool $notify = true): void {
         self::init();
         if ($postId <= 0 || trim($markdown) === '') {
             return;
@@ -77,7 +77,9 @@ class MarkdownCacheStore {
             ],
             ['%s', '%d', '%s', '%s', '%d']
         );
-        do_action('geweb_aisearch_post_markdown_saved', $postId);
+        if ($notify) {
+            do_action('geweb_aisearch_post_markdown_saved', $postId);
+        }
     }
 
     public function getMarkdown(int $postId): string {
@@ -146,6 +148,18 @@ class MarkdownCacheStore {
             $postId
         ));
         return is_string($markdown) ? $markdown : '';
+    }
+
+    /** Timestamp of the newest cached Markdown snapshot for a post, or 0 if absent. */
+    public static function findLatestUpdatedAt(int $postId): int {
+        self::init();
+        global $wpdb;
+        $updatedAt = $wpdb->get_var($wpdb->prepare(
+            'SELECT updated_at FROM %i WHERE post_id = %d ORDER BY updated_at DESC LIMIT 1',
+            self::$table,
+            $postId
+        ));
+        return is_numeric($updatedAt) ? (int) $updatedAt : 0;
     }
 
     /**

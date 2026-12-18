@@ -32,6 +32,8 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
     private const CRON_HOOK_PROCESS = 'geweb_aisearch_process_post';
     private const STATUS_TIMESTAMP_BASIS_UTC = 'utc';
 
+    private ?\Throwable $lastIndexError = null;
+
     public function __construct() {
         add_action('init', [$this, 'registerPostColumns']);
         add_action('save_post', [$this, 'onSavePost'], 10, 2);
@@ -47,7 +49,15 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
         add_action('restrict_manage_posts', [$this, 'renderStatusFilter']);
         add_action('pre_get_posts', [$this, 'applyStatusFilter']);
         add_filter('hidden_columns', [$this, 'ensureAdminColumnsVisible'], 10, 2);
-        add_action(self::CRON_HOOK_PROCESS, [$this, 'processQueuedPost'], 10, 3);
+        add_action(self::CRON_HOOK_PROCESS, [$this, 'processQueuedPost'], 10, 4);
+        add_action(PostIndexSyncHelper::CRON_HOOK_SYNC, [$this, 'syncOutOfSyncPosts']);
+        $this->ensureSyncSchedule();
+    }
+
+    private function ensureSyncSchedule(): void {
+        if (function_exists('wp_next_scheduled') && function_exists('wp_schedule_event') && !wp_next_scheduled(PostIndexSyncHelper::CRON_HOOK_SYNC)) {
+            wp_schedule_event(time() + HOUR_IN_SECONDS, 'hourly', PostIndexSyncHelper::CRON_HOOK_SYNC);
+        }
     }
 
     public function registerPostColumns(): void {
@@ -286,17 +296,39 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
 
         $this->saveExcludeSetting($postId);
         $postTypes = get_option('geweb_aisearch_post_types', []);
-        if (in_array($post->post_type, $postTypes, true)) {
-            if ($this->isExcluded($postId) || $post->post_status !== 'publish' || $post->post_password !== '') {
-                $this->clearScheduledProcessing($postId);
-                $this->schedulePostProcessing($postId, 'delete');
-                $this->setStatus($postId, 'removing');
-                return;
-            }
+        if (!in_array($post->post_type, $postTypes, true)) {
+            return;
+        }
 
-            $this->clearScheduledProcessing($postId);
-            $this->setStatus($postId, 'uploading');
-            $this->schedulePostProcessing($postId, 'index');
+        PostIndexSyncHelper::resetRetryState($postId);
+        $this->clearScheduledProcessing($postId);
+
+        if ($this->isExcluded($postId) || $post->post_status !== 'publish' || $post->post_password !== '') {
+            (new MarkdownCacheStore())->deleteMarkdown($postId);
+            delete_post_meta($postId, self::META_MARKDOWN_BYTES);
+            $this->setStatus($postId, 'removing');
+            $this->schedulePostProcessing($postId, 'delete');
+            return;
+        }
+
+        if ($post->post_type !== 'attachment') {
+            $this->refreshLocalMarkdownCache($postId);
+        }
+
+        $this->setStatus($postId, 'uploading');
+        PostIndexSyncHelper::markQueued($postId);
+        $this->schedulePostProcessing($postId, 'index');
+    }
+
+    private function refreshLocalMarkdownCache(int $postId): void {
+        try {
+            $markdown = (new HTML2MD())->convert($postId, false);
+            if (is_string($markdown) && trim($markdown) !== '') {
+                (new MarkdownCacheStore())->saveMarkdown($postId, $markdown);
+                update_post_meta($postId, self::META_MARKDOWN_BYTES, (string) strlen($markdown));
+            }
+        } catch (\Throwable $e) {
+            error_log('geweb-ai-search: immediate markdown cache refresh failed for post ' . $postId . ': ' . $e->getMessage());
         }
     }
 
@@ -489,8 +521,10 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
             delete_post_meta($postId, self::META_EXCLUDE);
         }
 
+        PostIndexSyncHelper::resetRetryState($postId);
         $this->clearScheduledProcessing($postId);
         $this->setStatus($postId, 'uploading');
+        PostIndexSyncHelper::markQueued($postId);
         $this->schedulePostProcessing($postId, 'index');
         wp_send_json_success([
             'message' => 'Upload queued.',
@@ -647,6 +681,8 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
         delete_post_meta_by_key(self::META_LAST_ERROR);
         delete_post_meta_by_key(self::META_LAST_ERROR_AT);
         delete_post_meta_by_key(self::META_MARKDOWN_BYTES);
+        delete_post_meta_by_key(PostIndexSyncHelper::META_QUEUED_AT);
+        delete_post_meta_by_key(PostIndexSyncHelper::META_RETRY_COUNT);
         MarkdownCacheStore::deleteAllMarkdown();
     }
 
@@ -752,26 +788,68 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
         }
     }
 
-    public function processQueuedPost(int $postId, string $operation, string $scopeKey = ''): void {
-        UserScope::withGroupScopeOverride($scopeKey, function () use ($postId, $operation): void {
-            if ($operation === 'delete') {
-                $status = $this->isExcluded($postId) ? 'excluded' : 'not_indexed';
-                $this->deleteDocumentForPost($postId, $status);
-                return;
-            }
+    public function processQueuedPost(int $postId, string $operation, string $scopeKey = '', string $workspaceId = ''): void {
+        $effectiveScopeKey = PostIndexSyncHelper::resolveExecutionScopeKey($scopeKey);
+        $effectiveWorkspaceId = PostIndexSyncHelper::resolvePostWorkspaceId($postId, $workspaceId);
 
-            $post = get_post($postId);
-            if ($post instanceof \WP_Post) {
-                if ($this->isExcluded($postId)) {
-                    $this->deleteDocumentForPost($postId, 'excluded');
-                } elseif ($post->post_status !== 'publish') {
-                    $this->deleteDocumentForPost($postId, 'not_indexed');
-                } else {
-                    $this->setStatus($postId, 'uploading');
-                    $this->indexPost($postId, false);
-                }
-            }
+        UserScope::withGroupScopeOverride($effectiveScopeKey, function () use ($postId, $operation, $effectiveScopeKey, $effectiveWorkspaceId): void {
+            UserScope::withWorkspaceOverride($effectiveWorkspaceId, function () use ($postId, $operation, $effectiveScopeKey, $effectiveWorkspaceId): void {
+                $this->executeQueuedPostOperation($postId, $operation, $effectiveScopeKey, $effectiveWorkspaceId);
+            });
         });
+    }
+
+    private function executeQueuedPostOperation(int $postId, string $operation, string $scopeKey, string $workspaceId): void {
+        if ($operation === 'delete') {
+            $status = $this->isExcluded($postId) ? 'excluded' : 'not_indexed';
+            $this->deleteDocumentForPost($postId, $status);
+            PostIndexSyncHelper::resetRetryState($postId);
+            return;
+        }
+
+        $post = get_post($postId);
+        if (!$post instanceof \WP_Post) {
+            return;
+        }
+
+        if ($this->isExcluded($postId)) {
+            $this->deleteDocumentForPost($postId, 'excluded');
+            PostIndexSyncHelper::resetRetryState($postId);
+            return;
+        }
+
+        if ($post->post_status !== 'publish' || $post->post_password !== '') {
+            $this->deleteDocumentForPost($postId, 'not_indexed');
+            PostIndexSyncHelper::resetRetryState($postId);
+            return;
+        }
+
+        $this->setStatus($postId, 'uploading');
+        PostIndexSyncHelper::markQueued($postId);
+        $result = $this->indexPost($postId, false);
+        if (empty($result['success']) && $this->lastIndexError instanceof \Throwable) {
+            $retryDelay = PostIndexSyncHelper::nextRetryDelaySeconds($postId, $this->lastIndexError);
+            if ($retryDelay !== null) {
+                $this->schedulePostProcessing($postId, 'index', $retryDelay, $scopeKey, $workspaceId);
+            }
+        }
+    }
+
+    public function syncOutOfSyncPosts(): void {
+        $postTypes = get_option('geweb_aisearch_post_types', []);
+        if (!is_array($postTypes) || $postTypes === []) {
+            return;
+        }
+
+        $candidateIds = PostIndexSyncHelper::collectCandidatePostIds(
+            $postTypes,
+            $this->getNonIndexablePostIds(),
+            fn(int $postId): bool => $this->isExcluded($postId)
+        );
+
+        foreach ($candidateIds as $postId) {
+            $this->processQueuedPost($postId, 'index', PostIndexSyncHelper::DEFAULT_CRON_GROUP_SCOPE, '');
+        }
     }
 
     private function getColumnHtml(int $postId): string {
@@ -1158,30 +1236,33 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
      * @return array<string,mixed>
      */
     private function indexPost(int $postId, bool $excludeOnFailure): array {
+        $this->lastIndexError = null;
         $post = get_post($postId);
         $result = $this->validateIndexablePost($postId, $post);
 
-        if ($result === null) {
-            if ($this->isExcluded($postId)) {
-                delete_post_meta($postId, self::META_EXCLUDE);
-            }
-
-            $markdown = (new HTML2MD())->convert($postId);
-            if (!$markdown) {
-                $result = $this->buildIndexFailureResult($postId, 'Could not convert post content for indexing.', $excludeOnFailure);
-            } else {
-                (new MarkdownCacheStore())->saveMarkdown($postId, $markdown);
-                update_post_meta($postId, self::META_MARKDOWN_BYTES, (string) strlen($markdown));
-                try {
-                    $this->uploadPostMarkdown($postId, $markdown);
-                    $result = ['success' => true, 'message' => 'Indexed successfully.'];
-                } catch (\Exception $e) {
-                    $result = $this->buildIndexFailureResult($postId, $e->getMessage(), $excludeOnFailure);
-                }
-            }
+        if ($result !== null) {
+            return $result;
         }
 
-        return $result;
+        if ($this->isExcluded($postId)) {
+            delete_post_meta($postId, self::META_EXCLUDE);
+        }
+
+        try {
+            $markdown = (new HTML2MD())->convert($postId);
+            if (!$markdown) {
+                return $this->buildIndexFailureResult($postId, 'Could not convert post content for indexing.', $excludeOnFailure);
+            }
+
+            (new MarkdownCacheStore())->saveMarkdown($postId, $markdown);
+            update_post_meta($postId, self::META_MARKDOWN_BYTES, (string) strlen($markdown));
+            $this->uploadPostMarkdown($postId, $markdown);
+            PostIndexSyncHelper::resetRetryState($postId);
+            return ['success' => true, 'message' => 'Indexed successfully.'];
+        } catch (\Throwable $e) {
+            $this->lastIndexError = $e;
+            return $this->buildIndexFailureResult($postId, $e->getMessage(), $excludeOnFailure);
+        }
     }
 
     /**
@@ -1211,17 +1292,18 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
 
     private function uploadPostMarkdown(int $postId, string $markdown): void {
         $existingDocumentName = trim((string) get_post_meta($postId, self::META_DOCUMENT_NAME, true));
-        if ($existingDocumentName !== '') {
-            try {
-                ProviderFactory::make()->deleteDocument($existingDocumentName);
-            } catch (\Exception $e) {
-                // Ignore remote delete failures and continue with the replacement upload.
-            }
-            delete_post_meta($postId, self::META_DOCUMENT_NAME);
-        }
 
         $documentName = ProviderFactory::make()->uploadDocument($markdown, $postId);
         update_post_meta($postId, self::META_DOCUMENT_NAME, $documentName);
+
+        if ($existingDocumentName !== '' && $existingDocumentName !== $documentName) {
+            try {
+                ProviderFactory::make()->deleteDocument($existingDocumentName);
+            } catch (\Throwable $e) {
+                // Ignore remote delete failures; the replacement document is already active.
+            }
+        }
+
         if ($this->shouldUploadReferencedDocuments()) {
             $this->indexReferencedAttachments($postId);
         } else {
@@ -1546,31 +1628,56 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
         return $postType !== '' && in_array($postType, get_option('geweb_aisearch_post_types', []), true);
     }
 
-    private function schedulePostProcessing(int $postId, string $operation): void {
-        wp_schedule_single_event(time() + 1, self::CRON_HOOK_PROCESS, [$postId, $operation, UserScope::getCurrentGroupScopeKey()]);
+    private function schedulePostProcessing(
+        int $postId,
+        string $operation,
+        int $delaySeconds = 0,
+        string $scopeKey = '',
+        string $workspaceId = ''
+    ): void {
+        $effectiveScopeKey = PostIndexSyncHelper::resolveExecutionScopeKey($scopeKey);
+        $effectiveWorkspaceId = PostIndexSyncHelper::resolvePostWorkspaceId($postId, $workspaceId);
+        $scheduledAt = $delaySeconds > 0 ? time() + $delaySeconds : time();
 
-        // The admin upload action now queues work for WP-Cron. Proactively spawn
-        // cron so the background job starts even on installs where cron traffic
-        // is sparse or delayed.
-        if (function_exists('spawn_cron') && !defined('DOING_CRON')) {
-            spawn_cron(time());
+        wp_schedule_single_event($scheduledAt, self::CRON_HOOK_PROCESS, [$postId, $operation, $effectiveScopeKey, $effectiveWorkspaceId]);
+
+        // Proactively spawn cron for immediate jobs so background indexing starts
+        // promptly even on installs where cron traffic is sparse. Because $scheduledAt
+        // is now (not in the future), spawn_cron() sees a due event immediately.
+        if ($delaySeconds <= 0 && function_exists('spawn_cron') && !defined('DOING_CRON')) {
+            spawn_cron($scheduledAt);
         }
     }
 
     private function clearScheduledProcessing(int $postId): void {
-        foreach (['index', 'delete'] as $operation) {
-            $timestamp = wp_next_scheduled(self::CRON_HOOK_PROCESS, [$postId, $operation]);
-            while ($timestamp) {
-                wp_unschedule_event($timestamp, self::CRON_HOOK_PROCESS, [$postId, $operation]);
-                $timestamp = wp_next_scheduled(self::CRON_HOOK_PROCESS, [$postId, $operation]);
-            }
+        $scopeKeys = array_values(array_unique([
+            PostIndexSyncHelper::resolveExecutionScopeKey(),
+            PostIndexSyncHelper::DEFAULT_CRON_GROUP_SCOPE,
+        ]));
+        $workspaceIds = array_values(array_unique([
+            PostIndexSyncHelper::resolvePostWorkspaceId($postId),
+            '',
+        ]));
 
-            $scopeKey = UserScope::getCurrentGroupScopeKey();
-            $timestamp = wp_next_scheduled(self::CRON_HOOK_PROCESS, [$postId, $operation, $scopeKey]);
-            while ($timestamp) {
-                wp_unschedule_event($timestamp, self::CRON_HOOK_PROCESS, [$postId, $operation, $scopeKey]);
-                $timestamp = wp_next_scheduled(self::CRON_HOOK_PROCESS, [$postId, $operation, $scopeKey]);
+        foreach (['index', 'delete'] as $operation) {
+            $this->unscheduleEventArgs([$postId, $operation]);
+            foreach ($scopeKeys as $scopeKey) {
+                $this->unscheduleEventArgs([$postId, $operation, $scopeKey]);
+                foreach ($workspaceIds as $workspaceId) {
+                    $this->unscheduleEventArgs([$postId, $operation, $scopeKey, $workspaceId]);
+                }
             }
+        }
+    }
+
+    /**
+     * @param array<int,mixed> $args
+     */
+    private function unscheduleEventArgs(array $args): void {
+        $timestamp = wp_next_scheduled(self::CRON_HOOK_PROCESS, $args);
+        while ($timestamp) {
+            wp_unschedule_event($timestamp, self::CRON_HOOK_PROCESS, $args);
+            $timestamp = wp_next_scheduled(self::CRON_HOOK_PROCESS, $args);
         }
     }
 }

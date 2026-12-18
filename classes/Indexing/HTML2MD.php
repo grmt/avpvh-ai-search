@@ -34,7 +34,7 @@ class HTML2MD {
      * @param int $postId
      * @return string|null
      */
-    public function convert(int $postId): ?string {
+    public function convert(int $postId, bool $allowRemoteOcr = true): ?string {
         $this->preservedSuperscriptLinks = [];
         $this->preservedHeadingLinks = [];
         $this->preservedTables = [];
@@ -45,7 +45,7 @@ class HTML2MD {
 
         $imageOcrService = new ImageOcrService();
         if ($post instanceof \WP_Post && $post->post_type === 'attachment' && $imageOcrService->isOcrEligibleAttachment($postId)) {
-            $attachmentMarkdown = $imageOcrService->buildAttachmentMarkdown($postId);
+            $attachmentMarkdown = $imageOcrService->buildAttachmentMarkdown($postId, $allowRemoteOcr);
             if (is_string($attachmentMarkdown) && trim($attachmentMarkdown) !== '') {
                 return $attachmentMarkdown;
             }
@@ -54,7 +54,7 @@ class HTML2MD {
         $content = IndexingRenderContext::renderPostContent($post);
         $content = preg_replace('/<script\b[^>]*>(.*?)<\/script>/is', '', $content);
         $content = preg_replace('/<style\b[^>]*>(.*?)<\/style>/is', '', $content);
-        $content = $imageOcrService->replaceMarkedUploadsImagesWithOcrText($content);
+        $content = $imageOcrService->replaceMarkedUploadsImagesWithOcrText($content, $allowRemoteOcr);
         $content = preg_replace('/<img\b[^>]*src\s*=\s*["\']data:image\/[^"\']*["\'][^>]*>/i', '', $content);
         $content = $this->normalizeSourceHtml($content);
         $content = $this->preserveTables($content);

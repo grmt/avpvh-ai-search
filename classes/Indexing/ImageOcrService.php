@@ -45,7 +45,7 @@ class ImageOcrService {
         return $attachmentId > 0 && wp_attachment_is_image($attachmentId);
     }
 
-    public function buildAttachmentMarkdown(int $attachmentId): ?string {
+    public function buildAttachmentMarkdown(int $attachmentId, bool $allowRemoteOcr = true): ?string {
         if (!$this->isOcrEligibleAttachment($attachmentId) || !self::hasPublicParent($attachmentId)) {
             return null;
         }
@@ -55,7 +55,7 @@ class ImageOcrService {
             return null;
         }
 
-        $processedText = $this->getOrCreateAttachmentProcessedText($attachmentId, $mode);
+        $processedText = $this->getOrCreateAttachmentProcessedText($attachmentId, $mode, $allowRemoteOcr);
         if ($processedText === '') {
             return null;
         }
@@ -80,10 +80,10 @@ class ImageOcrService {
         return $frontmatter;
     }
 
-    public function replaceMarkedUploadsImagesWithOcrText(string $content): string {
+    public function replaceMarkedUploadsImagesWithOcrText(string $content, bool $allowRemoteOcr = true): string {
         return preg_replace_callback(
             '/<img\b[^>]*src\s*=\s*(["\'])([^"\']+)\1[^>]*>/i',
-            function (array $matches): string {
+            function (array $matches) use ($allowRemoteOcr): string {
                 $url = isset($matches[2]) ? trim((string) $matches[2]) : '';
                 if ($url === '' || stripos($url, 'data:image/') === 0) {
                     return (string) ($matches[0] ?? '');
@@ -98,7 +98,7 @@ class ImageOcrService {
                     return (string) ($matches[0] ?? '');
                 }
 
-                $processedText = $this->getOrCreateAttachmentProcessedText($attachmentId, $mode);
+                $processedText = $this->getOrCreateAttachmentProcessedText($attachmentId, $mode, $allowRemoteOcr);
                 if ($processedText === '') {
                     return (string) ($matches[0] ?? '');
                 }
@@ -130,7 +130,7 @@ class ImageOcrService {
         return $this->shouldOcrAllUploadsImages() ? self::MODE_OCR : self::MODE_NONE;
     }
 
-    private function getOrCreateAttachmentProcessedText(int $attachmentId, string $mode): string {
+    private function getOrCreateAttachmentProcessedText(int $attachmentId, string $mode, bool $allowRemoteOcr = true): string {
         $filePath = get_attached_file($attachmentId);
         $filePath = is_string($filePath) ? $filePath : '';
         if ($filePath === '' || !is_readable($filePath)) {
@@ -148,6 +148,9 @@ class ImageOcrService {
         $storedText = (string) get_post_meta($attachmentId, $textMetaKey, true);
         if ($storedHash === $fileHash && trim($storedText) !== '') {
             return $storedText;
+        }
+        if (!$allowRemoteOcr) {
+            return '';
         }
 
         $mimeType = (new DocumentStore())->resolveMimeType($filePath);

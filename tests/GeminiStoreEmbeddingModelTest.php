@@ -375,6 +375,8 @@ final class GeminiStoreEmbeddingModelTest extends TestCase {
         UserScope::updateSharedSearchScopedOption('geweb_aisearch_gemini_store', 'fileSearchStores/active-store', false);
         UserScope::updateSharedSearchScopedOption('geweb_aisearch_gemini_store_documents_cache', ['fileSearchStores/active-store' => []], false);
         UserScope::updateSharedSearchScopedOption('geweb_aisearch_gemini_store_documents_cache_time', ['fileSearchStores/active-store' => time()], false);
+        UserScope::updateGroupScopedOption('geweb_aisearch_referenced_documents_cache', [], false);
+        UserScope::updateGroupScopedOption('geweb_aisearch_referenced_documents_cache_time', time(), false);
         $context = $builder->build();
         ob_start();
         (new AdminPageRenderer())->render($context);

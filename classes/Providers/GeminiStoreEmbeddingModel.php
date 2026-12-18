@@ -86,7 +86,7 @@ class GeminiStoreEmbeddingModel {
 
         foreach ($provider->getStoreOverview(false) as $store) {
             if (is_array($store) && (($store['name'] ?? '') === $activeStore)) {
-                return (string) ($store['embedding_model'] ?? '');
+                return self::normalize((string) ($store['embedding_model'] ?? ''));
             }
         }
 

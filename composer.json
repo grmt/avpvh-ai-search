@@ -8,7 +8,8 @@
     },
     "require": {
         "php": ">=8.4",
-        "league/html-to-markdown": "^5.0"
+        "league/html-to-markdown": "^5.0",
+        "smalot/pdfparser": "^2.15"
     },
     "require-dev": {
         "php-stubs/wordpress-stubs": "^6.9",

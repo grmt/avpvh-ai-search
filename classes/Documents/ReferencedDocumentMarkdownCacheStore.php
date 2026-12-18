@@ -59,7 +59,7 @@ class ReferencedDocumentMarkdownCacheStore {
         self::install();
     }
 
-    public function saveMarkdown(string $fileHash, string $displayName, string $markdown): void {
+    public function saveMarkdown(string $fileHash, string $displayName, string $markdown, bool $notify = true): void {
         self::init();
         $fileHash = trim($fileHash);
         if ($fileHash === '' || trim($markdown) === '') {
@@ -79,7 +79,9 @@ class ReferencedDocumentMarkdownCacheStore {
             ],
             ['%s', '%s', '%s', '%s', '%s', '%d']
         );
-        do_action('geweb_aisearch_document_markdown_saved', $fileHash);
+        if ($notify) {
+            do_action('geweb_aisearch_document_markdown_saved', $fileHash);
+        }
     }
 
     public function getMarkdown(string $fileHash): string {

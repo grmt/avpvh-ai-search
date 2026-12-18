@@ -6,7 +6,15 @@ namespace Composer\Autoload;
 
 class ComposerStaticInita707f67fa5c8b51a75e2841175ca09a3
 {
+    public static $files = array (
+        '0e6d7bf4a5811bfa5cf40c5ccd6fae6a' => __DIR__ . '/..' . '/symfony/polyfill-mbstring/bootstrap.php',
+    );
+
     public static $prefixLengthsPsr4 = array (
+        'S' =>
+        array (
+            'Symfony\\Polyfill\\Mbstring\\' => 26,
+        ),
         'L' =>
         array (
             'League\\HTMLToMarkdown\\' => 22,
@@ -14,9 +22,23 @@ class ComposerStaticInita707f67fa5c8b51a75e2841175ca09a3
     );
 
     public static $prefixDirsPsr4 = array (
+        'Symfony\\Polyfill\\Mbstring\\' =>
+        array (
+            0 => __DIR__ . '/..' . '/symfony/polyfill-mbstring',
+        ),
         'League\\HTMLToMarkdown\\' =>
         array (
             0 => __DIR__ . '/..' . '/league/html-to-markdown/src',
+        ),
+    );
+
+    public static $prefixesPsr0 = array (
+        'S' =>
+        array (
+            'Smalot\\PdfParser\\' =>
+            array (
+                0 => __DIR__ . '/..' . '/smalot/pdfparser/src',
+            ),
         ),
     );
 
@@ -29,6 +51,7 @@ class ComposerStaticInita707f67fa5c8b51a75e2841175ca09a3
         return \Closure::bind(function () use ($loader) {
             $loader->prefixLengthsPsr4 = ComposerStaticInita707f67fa5c8b51a75e2841175ca09a3::$prefixLengthsPsr4;
             $loader->prefixDirsPsr4 = ComposerStaticInita707f67fa5c8b51a75e2841175ca09a3::$prefixDirsPsr4;
+            $loader->prefixesPsr0 = ComposerStaticInita707f67fa5c8b51a75e2841175ca09a3::$prefixesPsr0;
             $loader->classMap = ComposerStaticInita707f67fa5c8b51a75e2841175ca09a3::$classMap;
 
         }, null, ClassLoader::class);

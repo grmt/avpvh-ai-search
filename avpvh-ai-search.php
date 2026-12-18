@@ -55,8 +55,8 @@ if (!defined('AVPVH_SRCH_URL')) {
     define('AVPVH_SRCH_URL', plugin_dir_url(__FILE__));
 }
 
-// Load HTML to Markdown library
-require_once AVPVH_SRCH_PATH . 'libs/md/vendor/autoload.php';
+// Load Composer dependencies (HTML to Markdown, PDF text extractor)
+require_once AVPVH_SRCH_PATH . 'vendor/autoload.php';
 
 // Autoloader for plugin classes
 spl_autoload_register(function ($class) {

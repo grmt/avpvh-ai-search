@@ -73,7 +73,7 @@ class PassageIndex {
     /** (Re)index one referenced document's passages. Chat archive documents stay out. */
     public function indexDocument(string $fileHash): void {
         $item = ($this->findDocument)($fileHash);
-        $cached = $item !== null ? ReferencedDocumentMarkdownCacheStore::findLatest($fileHash) : null;
+        $cached = $item !== null ? LocalDocumentMarkdownExtractor::ensureCachedForItem($item) : null;
         $sourceKey = 'file-' . self::safeId($fileHash);
         if ($item === null || $cached === null || !empty($item['managed_by_chat_library']) || (string) ($item['file_url'] ?? '') === '') {
             $this->removeSource($sourceKey);
@@ -146,7 +146,7 @@ class PassageIndex {
                 ? ['phase' => 'files', 'cursor' => '', 'done' => false, 'processed' => 0]
                 : ['phase' => 'posts', 'cursor' => (string) end($postIds), 'done' => false, 'processed' => count($postIds)];
         }
-        $hashes = ReferencedDocumentMarkdownCacheStore::listFileHashes($cursor, self::REBUILD_BATCH);
+        $hashes = LocalDocumentMarkdownExtractor::listIndexableFileHashes($cursor, self::REBUILD_BATCH);
         array_walk($hashes, fn(string $hash) => $this->indexDocument($hash));
         return ['phase' => 'files', 'cursor' => (string) end($hashes), 'done' => $hashes === [], 'processed' => count($hashes)];
     }

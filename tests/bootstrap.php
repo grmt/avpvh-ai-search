@@ -178,7 +178,9 @@ if (!function_exists('checked')) {
 }
 if (!function_exists('get_posts')) {
     function get_posts(array $args = []): array {
-        return [];
+        return is_callable($GLOBALS['avpvh_test_get_posts'] ?? null)
+            ? (array) ($GLOBALS['avpvh_test_get_posts'])($args)
+            : [];
     }
 }
 

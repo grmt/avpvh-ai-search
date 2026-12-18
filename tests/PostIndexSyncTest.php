@@ -5,6 +5,8 @@ use Geweb\AISearch\{
     ConfigurationException,
     Encryption,
     Gemini,
+    HTML2MD,
+    ImageOcrService,
     MarkdownCacheStore,
     MeilisearchConnection,
     PassageIndex,
@@ -74,7 +76,29 @@ if (!function_exists('get_post_modified_time')) {
 }
 if (!function_exists('wp_attachment_is_image')) {
     function wp_attachment_is_image($post = null): bool {
-        return false;
+        $postId = $post instanceof WP_Post ? $post->ID : (int) $post;
+        return $GLOBALS['post_sync_images'][$postId] ?? true;
+    }
+}
+if (!function_exists('get_attached_file')) {
+    function get_attached_file(int $attachmentId, bool $unfiltered = false) {
+        return $GLOBALS['post_sync_attached_files'][$attachmentId] ?? '';
+    }
+}
+if (!function_exists('wp_get_attachment_url')) {
+    function wp_get_attachment_url(int $attachmentId) {
+        return $GLOBALS['post_sync_attachment_urls'][$attachmentId] ?? '';
+    }
+}
+if (!function_exists('attachment_url_to_postid')) {
+    function attachment_url_to_postid(string $url): int {
+        return (int) ($GLOBALS['post_sync_url_to_attachment'][$url] ?? 0);
+    }
+}
+if (!function_exists('get_post_mime_type')) {
+    function get_post_mime_type($post = null) {
+        $postId = $post instanceof WP_Post ? $post->ID : (int) $post;
+        return $GLOBALS['post_sync_mime_types'][$postId] ?? '';
     }
 }
 if (!function_exists('wp_set_current_user')) {
@@ -85,6 +109,25 @@ if (!function_exists('wp_set_current_user')) {
 if (!function_exists('wp_date')) {
     function wp_date(string $format, ?int $timestamp = null): string {
         return gmdate($format, $timestamp ?? time());
+    }
+}
+if (!function_exists('size_format')) {
+    function size_format($bytes, int $decimals = 0): string {
+        return (string) $bytes . ' B';
+    }
+}
+if (!function_exists('disabled')) {
+    function disabled($disabled, $current = true, bool $display = true): string {
+        $res = ((string) $disabled === (string) $current) ? " disabled='disabled'" : '';
+        if ($display) {
+            echo $res;
+        }
+        return $res;
+    }
+}
+if (!function_exists('wp_timezone')) {
+    function wp_timezone(): DateTimeZone {
+        return new DateTimeZone('UTC');
     }
 }
 
@@ -113,12 +156,18 @@ final class PostIndexSyncTest extends TestCase {
             'geweb_aisearch_post_types' => ['page'],
             'geweb_aisearch_include_referenced_documents' => '0',
         ];
+        $GLOBALS['avpvh_test_get_posts'] = null;
         $GLOBALS['post_sync_single_events'] = [];
         $GLOBALS['post_sync_unscheduled'] = [];
         $GLOBALS['post_sync_spawn_cron'] = [];
         $GLOBALS['post_sync_autosaves'] = [];
         $GLOBALS['post_sync_revisions'] = [];
         $GLOBALS['post_sync_modified_times'] = [];
+        $GLOBALS['post_sync_images'] = [];
+        $GLOBALS['post_sync_attached_files'] = [];
+        $GLOBALS['post_sync_attachment_urls'] = [];
+        $GLOBALS['post_sync_url_to_attachment'] = [];
+        $GLOBALS['post_sync_mime_types'] = [];
         $_POST = [];
         $_GET = [];
 
@@ -131,7 +180,9 @@ final class PostIndexSyncTest extends TestCase {
 
     protected function tearDown(): void {
         $GLOBALS['wpdb'] = new AvpvhTestWpdb();
+        $GLOBALS['avpvh_test_get_posts'] = null;
         $GLOBALS['post_sync_modified_times'] = [];
+        $GLOBALS['post_sync_images'] = [];
         $GLOBALS['security_scheduled'] = [];
         $_POST = [];
         $_GET = [];
@@ -144,6 +195,7 @@ final class PostIndexSyncTest extends TestCase {
 
         self::assertSame('', UserScope::getCurrentWorkspaceId());
         self::assertSame('', (new Encryption())->getApiKey());
+        self::assertSame('unchanged', UserScope::withWorkspaceOverride('', static fn(): string => 'unchanged'));
 
         $observed = UserScope::withWorkspaceOverride('board', static fn(): array => [
             'workspace' => UserScope::getCurrentWorkspaceId(),
@@ -164,10 +216,12 @@ final class PostIndexSyncTest extends TestCase {
         $page->post_status = 'publish';
         $GLOBALS['security_posts'][42] = $page;
         $GLOBALS['security_post_meta'][42] = ['workspace_id' => 'board'];
+        $GLOBALS['security_scheduled']['geweb_aisearch_process_post'] = time();
 
         $manager = new PostIndexManager();
         $manager->onSavePost(42, $page);
 
+        self::assertNotEmpty($GLOBALS['post_sync_unscheduled'], 'prior scheduled job must be cleared before rescheduling');
         self::assertCount(1, $GLOBALS['post_sync_single_events']);
         $event = $GLOBALS['post_sync_single_events'][0];
         self::assertSame('geweb_aisearch_process_post', $event['hook']);
@@ -191,14 +245,21 @@ final class PostIndexSyncTest extends TestCase {
         self::assertArrayHasKey(PostIndexSyncHelper::CRON_HOOK_SYNC, $GLOBALS['security_scheduled']);
     }
 
-    public function testOnSavePostSkipsRevisionsAndDeletesMarkdownForPrivatePosts(): void {
+    public function testOnSavePostHandlesRevisionsNonManagedFrontendAndErrors(): void {
+        $manager = new PostIndexManager();
+
         $revision = new WP_Post('<p>Oude revisie.</p>');
         $revision->ID = 99;
         $revision->post_type = 'revision';
         $GLOBALS['post_sync_revisions'][99] = true;
-
-        $manager = new PostIndexManager();
         $manager->onSavePost(99, $revision);
+        self::assertSame([], $GLOBALS['post_sync_single_events']);
+
+        $unmanaged = new WP_Post('<p>Niet geselecteerd type.</p>');
+        $unmanaged->ID = 98;
+        $unmanaged->post_type = 'post';
+        $GLOBALS['security_posts'][98] = $unmanaged;
+        $manager->onSavePost(98, $unmanaged);
         self::assertSame([], $GLOBALS['post_sync_single_events']);
 
         $draft = new WP_Post('<p>Geheim concept.</p>');
@@ -206,7 +267,6 @@ final class PostIndexSyncTest extends TestCase {
         $draft->post_type = 'page';
         $draft->post_status = 'draft';
         $GLOBALS['security_posts'][43] = $draft;
-
         $manager->onSavePost(43, $draft);
         $deletedHooks = array_values(array_filter(
             $GLOBALS['security_actions_done'],
@@ -215,6 +275,22 @@ final class PostIndexSyncTest extends TestCase {
         self::assertCount(1, $deletedHooks);
         self::assertSame('removing', get_post_meta(43, 'geweb_aisearch_status', true));
         self::assertSame('delete', $GLOBALS['post_sync_single_events'][0]['args'][1]);
+
+        // Immediate markdown refresh errors must be swallowed so saving never fails.
+        $failingDb = new class extends wpdb {
+            public function replace(string $table, array $data, $format = null): int {
+                throw new RuntimeException('disk full');
+            }
+        };
+        $failingDb->script = $this->db->script;
+        $GLOBALS['wpdb'] = $failingDb;
+        $page = new WP_Post('<p>Tekst ondanks cache-fout.</p>');
+        $page->ID = 44;
+        $page->post_type = 'page';
+        $page->post_status = 'publish';
+        $GLOBALS['security_posts'][44] = $page;
+        $manager->onSavePost(44, $page);
+        self::assertSame('uploading', get_post_meta(44, 'geweb_aisearch_status', true));
     }
 
     public function testUploadBeforeDeletePreservesOldDocumentOnFailureAndSchedulesRetry(): void {
@@ -254,12 +330,12 @@ final class PostIndexSyncTest extends TestCase {
         self::assertCount(1, $GLOBALS['post_sync_single_events'], 'transient failure must schedule automatic retry');
         self::assertGreaterThan(time(), $GLOBALS['post_sync_single_events'][0]['timestamp']);
 
-        // Now simulate a successful replacement upload: must upload new doc FIRST, then delete old doc.
+        // Successful upload where deleting the old remote doc fails (HTTP 500): new doc still becomes active.
         $GLOBALS['security_http'] = [];
         $GLOBALS['post_sync_single_events'] = [];
         $GLOBALS['security_http_responses'] = [
             ['response' => ['code' => 200], 'body' => json_encode(['documentName' => 'fileSearchStores/board-store/documents/new-doc'])],
-            ['response' => ['code' => 200], 'body' => '{}'],
+            ['response' => ['code' => 500], 'body' => '{"error":"ignore"}'],
         ];
 
         $manager->processQueuedPost(55, 'index', 'group_administrators', '');
@@ -274,8 +350,138 @@ final class PostIndexSyncTest extends TestCase {
         self::assertSame([], $GLOBALS['post_sync_single_events']);
     }
 
-    public function testSyncHelperDetectsOutOfSyncStuckAndRetryStates(): void {
+    public function testProcessQueuedPostHandlesDeleteGuardsAndPermanentErrors(): void {
+        $manager = (new ReflectionClass(PostIndexManager::class))->newInstanceWithoutConstructor();
+
+        // Missing post: no-op.
+        $manager->processQueuedPost(999, 'index', '', '');
+        self::assertSame([], $GLOBALS['post_sync_single_events']);
+
+        // Delete operation on excluded and non-excluded posts.
+        $GLOBALS['security_post_meta'][51] = ['geweb_aisearch_exclude' => '1'];
+        $manager->processQueuedPost(51, 'delete', '', '');
+        self::assertSame('excluded', get_post_meta(51, 'geweb_aisearch_status', true));
+
+        $manager->processQueuedPost(52, 'delete', '', '');
+        self::assertSame('not_indexed', get_post_meta(52, 'geweb_aisearch_status', true));
+
+        // Excluded post during index operation is deleted with excluded status.
+        $excluded = new WP_Post('<p>Uitgesloten.</p>');
+        $excluded->ID = 53;
+        $GLOBALS['security_posts'][53] = $excluded;
+        $GLOBALS['security_post_meta'][53] = ['geweb_aisearch_exclude' => '1'];
+        $manager->processQueuedPost(53, 'index', '', '');
+        self::assertSame('excluded', get_post_meta(53, 'geweb_aisearch_status', true));
+
+        // Password-protected post during index operation is removed.
+        $protected = new WP_Post('<p>Beschermd.</p>');
+        $protected->ID = 54;
+        $protected->post_password = 'secret';
+        $GLOBALS['security_posts'][54] = $protected;
+        $manager->processQueuedPost(54, 'index', '', '');
+        self::assertSame('not_indexed', get_post_meta(54, 'geweb_aisearch_status', true));
+
+        // Permanent configuration error (no API key/store): status=error, NO retry scheduled.
+        $unconfigured = new WP_Post('<p>Geen sleutel.</p>');
+        $unconfigured->ID = 56;
+        $GLOBALS['security_posts'][56] = $unconfigured;
+        $manager->processQueuedPost(56, 'index', '', '');
+        self::assertSame('error', get_post_meta(56, 'geweb_aisearch_status', true));
+        self::assertSame([], $GLOBALS['post_sync_single_events']);
+
+        // Direct indexPost validation failure (non-managed post type) returns early.
+        $otherType = new WP_Post('<p>Bericht.</p>');
+        $otherType->ID = 57;
+        $otherType->post_type = 'post';
+        $GLOBALS['security_posts'][57] = $otherType;
+        $indexMethod = new ReflectionMethod($manager, 'indexPost');
+        $validationResult = $indexMethod->invoke($manager, 57, false);
+        self::assertFalse($validationResult['success']);
+
+        // Clear all indexed state wipes queued/retry meta too.
+        PostIndexManager::clearAllIndexedState();
+        self::assertNotEmpty($this->db->queriesMatching('/DELETE FROM `wp_geweb_ai_markdown_cache`/'));
+    }
+
+    public function testAjaxReuploadPostQueuesImmediateReindex(): void {
+        $page = new WP_Post('<p>Opnieuw uploaden.</p>');
+        $page->ID = 58;
+        $page->post_type = 'page';
+        $page->post_status = 'publish';
+        $GLOBALS['security_posts'][58] = $page;
+        $GLOBALS['security_post_meta'][58] = [
+            'geweb_aisearch_exclude' => '1',
+            PostIndexSyncHelper::META_RETRY_COUNT => '3',
+        ];
+        $_POST = ['post_id' => '58'];
+
+        $manager = (new ReflectionClass(PostIndexManager::class))->newInstanceWithoutConstructor();
+        try {
+            $manager->ajaxReuploadPost();
+            self::fail('Expected JSON success response.');
+        } catch (RuntimeException $done) {
+            self::assertSame('JSON success', $done->getMessage());
+        }
+
+        self::assertSame('', get_post_meta(58, PostIndexSyncHelper::META_RETRY_COUNT, true));
+        self::assertSame('uploading', get_post_meta(58, 'geweb_aisearch_status', true));
+        self::assertCount(1, $GLOBALS['post_sync_single_events']);
+    }
+
+    public function testSyncOutOfSyncPostsProcessesOnlyDueCandidates(): void {
+        $now = time();
+        $GLOBALS['avpvh_test_options']['geweb_aisearch_api_key_encrypted'] = Encryption::encrypt('site-key');
+        $GLOBALS['avpvh_test_options']['geweb_aisearch_gemini_store__shared_search'] = 'fileSearchStores/site-store';
+        StoreSiteBinding::bind('fileSearchStores/site-store');
+
+        $outOfSync = new WP_Post('<p>Achterlopende pagina.</p>');
+        $outOfSync->ID = 81;
+        $upToDate = new WP_Post('<p>Actuele pagina.</p>');
+        $upToDate->ID = 82;
+        $excluded = new WP_Post('<p>Uitgesloten pagina.</p>');
+        $excluded->ID = 83;
+        $GLOBALS['security_posts'] = [81 => $outOfSync, 82 => $upToDate, 83 => $excluded];
+        $GLOBALS['security_post_meta'] = [
+            81 => ['geweb_aisearch_status' => 'indexed', 'geweb_aisearch_last_indexed' => (string) ($now - 7200)],
+            82 => ['geweb_aisearch_status' => 'indexed', 'geweb_aisearch_last_indexed' => (string) ($now - 60)],
+            83 => ['geweb_aisearch_status' => 'indexed', 'geweb_aisearch_last_indexed' => (string) ($now - 7200), 'geweb_aisearch_exclude' => '1'],
+        ];
+        $GLOBALS['post_sync_modified_times'] = [
+            81 => $now - 60,
+            82 => $now - 3600,
+            83 => $now - 60,
+        ];
+        $GLOBALS['avpvh_test_get_posts'] = static fn(array $args): array => [81, 82, 83];
+        $GLOBALS['security_http_responses'] = [
+            ['response' => ['code' => 200], 'body' => json_encode(['documentName' => 'fileSearchStores/site-store/documents/doc-81'])],
+        ];
+
+        $manager = (new ReflectionClass(PostIndexManager::class))->newInstanceWithoutConstructor();
+        $manager->syncOutOfSyncPosts();
+
+        self::assertSame('fileSearchStores/site-store/documents/doc-81', get_post_meta(81, 'geweb_aisearch_document_name', true));
+        self::assertSame('', get_post_meta(82, 'geweb_aisearch_document_name', true));
+        self::assertSame('', get_post_meta(83, 'geweb_aisearch_document_name', true));
+
+        // Empty post types returns immediately without calling get_posts.
+        $GLOBALS['avpvh_test_options']['geweb_aisearch_post_types'] = [];
+        $GLOBALS['security_http'] = [];
+        $manager->syncOutOfSyncPosts();
+        self::assertSame([], $GLOBALS['security_http']);
+    }
+
+    public function testSyncHelperResolvesScopesDetectsStatesAndBoundsBatches(): void {
         $now = 1_800_000_000;
+
+        // Scope & workspace helpers
+        self::assertSame('custom_scope', PostIndexSyncHelper::resolveExecutionScopeKey(' custom_scope '));
+        self::assertSame('group_administrators', PostIndexSyncHelper::resolveExecutionScopeKey(''));
+        $GLOBALS['security_user'] = 0;
+        self::assertSame(PostIndexSyncHelper::DEFAULT_CRON_GROUP_SCOPE, PostIndexSyncHelper::resolveExecutionScopeKey(''));
+        $GLOBALS['security_user'] = 1;
+        $GLOBALS['security_user_meta'][1] = ['geweb_ai_workspace_memberships' => [['workspace_id' => 'legal', 'role' => 'member']]];
+        self::assertSame('explicit_ws', PostIndexSyncHelper::resolvePostWorkspaceId(70, 'explicit_ws'));
+        self::assertSame('legal', PostIndexSyncHelper::resolvePostWorkspaceId(70, ''));
 
         // Up-to-date indexed post: no sync needed.
         self::assertFalse(PostIndexSyncHelper::needsSync([
@@ -289,51 +495,104 @@ final class PostIndexSyncTest extends TestCase {
             'queued_at' => 0, 'last_error_at' => 0, 'retry_count' => 0,
         ], $now));
 
-        // Freshly queued upload (< 15 min): do not duplicate.
+        // Freshly queued upload (< 15 min) vs stuck upload (>= 15 min).
         self::assertFalse(PostIndexSyncHelper::needsSync([
             'status' => 'uploading', 'last_indexed' => $now - 3600, 'modified_at' => $now - 60,
             'queued_at' => $now - 300, 'last_error_at' => 0, 'retry_count' => 0,
         ], $now));
-
-        // Stuck upload (>= 15 min): needs sync.
         self::assertTrue(PostIndexSyncHelper::needsSync([
             'status' => 'uploading', 'last_indexed' => $now - 3600, 'modified_at' => $now - 60,
             'queued_at' => $now - 1000, 'last_error_at' => 0, 'retry_count' => 0,
         ], $now));
 
-        // Exhausted errors for the same edit: stop retrying automatically until edited again.
+        // Retryable error respects cooldown before hourly catch-up picks it up.
+        self::assertFalse(PostIndexSyncHelper::needsSync([
+            'status' => 'error', 'last_indexed' => 0, 'modified_at' => $now - 3600,
+            'queued_at' => 0, 'last_error_at' => $now - 600, 'retry_count' => 1,
+        ], $now));
+        self::assertTrue(PostIndexSyncHelper::needsSync([
+            'status' => 'error', 'last_indexed' => 0, 'modified_at' => $now - 7200,
+            'queued_at' => 0, 'last_error_at' => $now - 4000, 'retry_count' => 1,
+        ], $now));
+
+        // Exhausted errors stop retrying until edited again.
         self::assertFalse(PostIndexSyncHelper::needsSync([
             'status' => 'error', 'last_indexed' => $now - 7200, 'modified_at' => $now - 3600,
             'queued_at' => 0, 'last_error_at' => $now - 1800, 'retry_count' => 3,
         ], $now));
-        // Edited again after the last error: resume syncing.
         self::assertTrue(PostIndexSyncHelper::needsSync([
             'status' => 'error', 'last_indexed' => $now - 7200, 'modified_at' => $now - 60,
             'queued_at' => 0, 'last_error_at' => $now - 1800, 'retry_count' => 3,
         ], $now));
 
-        // Permanent errors never schedule backoff retries.
+        // Permanent errors never schedule backoff retries; transient errors back off up to 3 attempts.
         self::assertNull(PostIndexSyncHelper::nextRetryDelaySeconds(70, new ConfigurationException('Configuration error')));
         self::assertNull(PostIndexSyncHelper::nextRetryDelaySeconds(70, new StoreSiteMismatchException('Wrong site')));
-
-        // Transient errors back off up to 3 attempts.
         self::assertSame(120, PostIndexSyncHelper::nextRetryDelaySeconds(70, new RuntimeException('timeout')));
         self::assertSame(600, PostIndexSyncHelper::nextRetryDelaySeconds(70, new RuntimeException('timeout')));
         self::assertSame(1800, PostIndexSyncHelper::nextRetryDelaySeconds(70, new RuntimeException('timeout')));
         self::assertNull(PostIndexSyncHelper::nextRetryDelaySeconds(70, new RuntimeException('timeout')));
+
+        // Candidate collector guards and batch limit.
+        self::assertSame([], PostIndexSyncHelper::collectCandidatePostIds([], [], static fn(int $id): bool => false));
+        self::assertSame([], PostIndexSyncHelper::collectCandidatePostIds(['page'], [], static fn(int $id): bool => false, 0));
+        $GLOBALS['security_post_meta'][91] = ['geweb_aisearch_status' => 'uploading', 'geweb_aisearch_queued_at' => (string) ($now - 2000)];
+        $GLOBALS['security_post_meta'][92] = ['geweb_aisearch_status' => 'uploading', 'geweb_aisearch_queued_at' => (string) ($now - 2000)];
+        $GLOBALS['avpvh_test_get_posts'] = static fn(array $args): array => [91, 92];
+        self::assertSame([91], PostIndexSyncHelper::collectCandidatePostIds(['page'], [], static fn(int $id): bool => false, 1, $now));
     }
 
-    public function testPassageIndexRefreshesStaleMarkdownWithoutRecursion(): void {
+    public function testLocalMarkdownConversionUsesCachedOcrAndSkipsRemoteOcr(): void {
+        $imgPath = $GLOBALS['avpvh_test_uploads_dir'] . '/ocr-sample.png';
+        file_put_contents($imgPath, 'fake-png-bytes');
+        $fileHash = hash_file('sha256', $imgPath);
+        $imgUrl = 'https://example.test/wp-content/uploads/ocr-sample.png';
+
+        $attachment = new WP_Post('');
+        $attachment->ID = 200;
+        $attachment->post_type = 'attachment';
+        $attachment->post_status = 'inherit';
+        $page = new WP_Post('<p>Zie scan:</p><img src="' . $imgUrl . '" alt="scan">');
+        $page->ID = 201;
+        $page->post_type = 'page';
+        $page->post_status = 'publish';
+
+        $GLOBALS['security_posts'] = [200 => $attachment, 201 => $page];
+        $GLOBALS['post_sync_images'] = [200 => true, 201 => false];
+        $GLOBALS['post_sync_attached_files'][200] = $imgPath;
+        $GLOBALS['post_sync_attachment_urls'][200] = $imgUrl;
+        $GLOBALS['post_sync_url_to_attachment'][$imgUrl] = 200;
+        $GLOBALS['post_sync_mime_types'][200] = 'image/png';
+        $GLOBALS['security_post_meta'][200] = [
+            ImageOcrService::META_ATTACHMENT_IMAGE_PROCESSING_MODE => ImageOcrService::MODE_OCR,
+        ];
+
+        // Uncached image with allowRemoteOcr=false: skips Gemini Vision calls completely.
+        self::assertNull((new ImageOcrService())->buildAttachmentMarkdown(200, false));
+        $pageMarkdownWithoutCache = (new HTML2MD())->convert(201, false);
+        self::assertIsString($pageMarkdownWithoutCache);
+        self::assertSame([], $GLOBALS['security_http']);
+
+        // Cached OCR text with allowRemoteOcr=false: included in both attachment and page Markdown.
+        $GLOBALS['security_post_meta'][200]['geweb_aisearch_attachment_ocr_hash'] = $fileHash;
+        $GLOBALS['security_post_meta'][200]['geweb_aisearch_attachment_ocr_text'] = 'Gecachte OCR tekst uit scan.';
+        $attachmentMarkdown = (new HTML2MD())->convert(200, false);
+        self::assertIsString($attachmentMarkdown);
+        self::assertStringContainsString('Gecachte OCR tekst uit scan.', $attachmentMarkdown);
+
+        $pageMarkdownWithCache = (new HTML2MD())->convert(201, false);
+        self::assertIsString($pageMarkdownWithCache);
+        self::assertStringContainsString('Gecachte OCR tekst uit scan.', $pageMarkdownWithCache);
+        self::assertSame([], $GLOBALS['security_http']);
+    }
+
+    public function testPassageIndexRefreshesStaleMarkdownHandlesFreshCacheAndFallsBackOnError(): void {
         $page = new WP_Post('<h2>Actueel</h2><p>Tekst na bewerking op 17 december.</p>');
         $page->ID = 60;
         $page->post_type = 'page';
         $page->post_status = 'publish';
         $GLOBALS['security_posts'][60] = $page;
-        $GLOBALS['post_sync_modified_times'][60] = 1_800_000_500;
         $GLOBALS['avpvh_test_options']['meili_search_url'] = 'http://meilisearch:7700';
-
-        $this->db->script[] = ["/^SELECT markdown FROM `wp_geweb_ai_markdown_cache` WHERE post_id = 60 /", "# Oud\n\nOude tekst uit augustus."];
-        $this->db->script[] = ["/^SELECT updated_at FROM `wp_geweb_ai_markdown_cache` WHERE post_id = 60 /", '1800000000'];
 
         $calls = [];
         $meili = new class($calls) extends MeilisearchConnection {
@@ -348,18 +607,43 @@ final class PostIndexSyncTest extends TestCase {
             }
         };
 
+        // 1. Fresh cache (updated_at >= modified_at): keeps cached Markdown without regenerating.
+        $GLOBALS['post_sync_modified_times'][60] = 1_800_000_000;
+        $this->db->script = [
+            ['/^SHOW TABLES LIKE /', static fn(string $q): string => str_replace('\\', '', (string) preg_replace("/^SHOW TABLES LIKE '([^']+)'.*/s", '$1', $q))],
+            ["/^SELECT markdown FROM `wp_geweb_ai_markdown_cache` WHERE post_id = 60 /", "# Actueel\n\nVers gecachte tekst."],
+            ["/^SELECT updated_at FROM `wp_geweb_ai_markdown_cache` WHERE post_id = 60 /", '1800000100'],
+        ];
         (new PassageIndex($meili))->indexPost(60);
+        $docCalls = array_values(array_filter($calls, static fn(array $c): bool => $c[0] === 'POST' && str_contains($c[1], '/documents?primaryKey=id')));
+        self::assertStringContainsString('Vers gecachte tekst.', $docCalls[0][2][0]['content']);
 
-        $docCalls = array_values(array_filter(
-            $calls,
-            static fn(array $call): bool => $call[0] === 'POST' && str_contains($call[1], '/documents?primaryKey=id')
-        ));
+        // 2. Stale cache (modified_at > updated_at): regenerates fresh Markdown without firing recursive hook.
+        $calls = [];
+        $GLOBALS['post_sync_modified_times'][60] = 1_800_000_500;
+        $this->db->script[1] = ["/^SELECT markdown FROM `wp_geweb_ai_markdown_cache` WHERE post_id = 60 /", "# Oud\n\nOude tekst uit augustus."];
+        $this->db->script[2] = ["/^SELECT updated_at FROM `wp_geweb_ai_markdown_cache` WHERE post_id = 60 /", '1800000000'];
+        (new PassageIndex($meili))->indexPost(60);
+        $docCalls = array_values(array_filter($calls, static fn(array $c): bool => $c[0] === 'POST' && str_contains($c[1], '/documents?primaryKey=id')));
         self::assertCount(1, $docCalls);
         self::assertStringContainsString('Tekst na bewerking op 17 december.', $docCalls[0][2][0]['content']);
         self::assertSame([], array_filter(
             $GLOBALS['security_actions_done'],
             static fn(array $action): bool => $action[0] === 'geweb_aisearch_post_markdown_saved'
         ), 'refreshing stale cache inside PassageIndex must not recurse via action hook');
+
+        // 3. Refresh failure falls back to the cached Markdown instead of breaking indexing.
+        $calls = [];
+        $failingDb = new class extends wpdb {
+            public function replace(string $table, array $data, $format = null): int {
+                throw new RuntimeException('db write failed');
+            }
+        };
+        $failingDb->script = $this->db->script;
+        $GLOBALS['wpdb'] = $failingDb;
+        (new PassageIndex($meili))->indexPost(60);
+        $docCalls = array_values(array_filter($calls, static fn(array $c): bool => $c[0] === 'POST' && str_contains($c[1], '/documents?primaryKey=id')));
+        self::assertStringContainsString('Oude tekst uit augustus.', $docCalls[0][2][0]['content']);
     }
 
     public function testUninstallUnschedulesSyncCatchUpHook(): void {

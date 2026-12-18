@@ -12,6 +12,7 @@ class UserScope {
     private const SHARED_SEARCH_SCOPE_KEY = 'shared_search';
     private const WORKSPACE_CONFIG_SCOPE_PREFIX = 'workspacecfg';
     private static ?string $groupScopeOverride = null;
+    private static ?string $workspaceOverride = null;
 
     public static function getCurrentUserScopeKey(): string {
         $userId = get_current_user_id();
@@ -208,7 +209,33 @@ class UserScope {
         }
     }
 
+    /**
+     * Run a callback with a fixed workspace scope (for WP-Cron and background jobs).
+     *
+     * @param callable $callback
+     * @return mixed
+     */
+    public static function withWorkspaceOverride(string $workspaceId, callable $callback) {
+        $normalizedWorkspaceId = WorkspaceRegistry::normalizeWorkspaceId($workspaceId);
+        if ($normalizedWorkspaceId === '') {
+            return $callback();
+        }
+
+        $previousWorkspaceId = self::$workspaceOverride;
+        self::$workspaceOverride = $normalizedWorkspaceId;
+
+        try {
+            return $callback();
+        } finally {
+            self::$workspaceOverride = $previousWorkspaceId;
+        }
+    }
+
     public static function getCurrentWorkspaceId(): string {
+        if (is_string(self::$workspaceOverride) && self::$workspaceOverride !== '') {
+            return self::$workspaceOverride;
+        }
+
         $requestedWorkspaceId = '';
         if (isset($_POST['geweb_workspace_id'])) {
             $requestedWorkspaceId = WorkspaceRegistry::normalizeWorkspaceId((string) wp_unslash($_POST['geweb_workspace_id']));

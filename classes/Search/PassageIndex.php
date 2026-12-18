@@ -58,7 +58,7 @@ class PassageIndex {
     /** (Re)index one post's passages, or remove them when it is no longer public. */
     public function indexPost(int $postId): void {
         $post = get_post($postId);
-        $markdown = $post instanceof \WP_Post && self::isPublic($post) ? MarkdownCacheStore::findLatestMarkdown($postId) : '';
+        $markdown = $post instanceof \WP_Post && self::isPublic($post) ? PostIndexSyncHelper::resolveFreshPostMarkdown($post) : '';
         $scope = $this->scopeOf($postId);
         $documents = $markdown === '' ? [] : self::buildDocuments('post-' . $postId, [
             'source_type' => 'post',

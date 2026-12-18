@@ -62,7 +62,7 @@ jobs:
         PluginCheck.CodeAnalysis.Offloading.OffloadedContent
         plugin_updater_detected
 
-  # LDAP expansion is tested against a disposable directory on both PHP versions.
+  # LDAP expansion is tested against a disposable directory on each supported PHP version.
   directory-tests:
     name: "PHPUnit and LDAP (PHP ${{ matrix.php }})"
     runs-on: ubuntu-latest
@@ -73,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ["8.4", "8.5"]
+        php: ["8.4", "8.5", "8.6"]
     services:
       ldap:
         image: osixia/openldap@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28

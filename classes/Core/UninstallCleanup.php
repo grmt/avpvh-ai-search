@@ -13,6 +13,7 @@ class UninstallCleanup {
         self::deleteSecrets();
         wp_unschedule_hook('geweb_aisearch_guest_cleanup');
         wp_unschedule_hook('geweb_aisearch_process_post');
+        wp_unschedule_hook(PostIndexSyncHelper::CRON_HOOK_SYNC);
         if ($preserve) {
             return;
         }

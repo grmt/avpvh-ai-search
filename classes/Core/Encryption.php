@@ -24,6 +24,7 @@ class Encryption {
      */
     public static function encrypt(string $data): string {
         $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        /** @psalm-suppress TaintedHardcodedSecret -- GEWEB_AISEARCH_ENCRYPTION_KEY is an operator-configured wp-config.php constant or env var, not hardcoded in plugin source. */
         $encrypted = sodium_crypto_secretbox($data, $nonce, self::getHashKey());
         return base64_encode($nonce . $encrypted);
     }
@@ -47,6 +48,7 @@ class Encryption {
         $nonce = mb_substr($decoded, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES, '8bit');
         $ciphertext = mb_substr($decoded, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES, null, '8bit');
 
+        /** @psalm-suppress TaintedHardcodedSecret -- GEWEB_AISEARCH_ENCRYPTION_KEY is an operator-configured wp-config.php constant or env var, not hardcoded in plugin source. */
         $decrypted = sodium_crypto_secretbox_open($ciphertext, $nonce, self::getHashKey());
         return $decrypted !== false ? $decrypted : '';
     }

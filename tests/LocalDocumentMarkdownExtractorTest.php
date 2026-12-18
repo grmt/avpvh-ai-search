@@ -245,7 +245,7 @@ final class LocalDocumentMarkdownExtractorTest extends TestCase {
         $fakeProvider = new class implements AIProviderInterface {
             public function getProviderKey(): string { return 'gemini'; }
             public function getProviderLabel(): string { return 'Gemini'; }
-            public function createStore(string $name = 'WebsiteSearch'): bool { return true; }
+            public function createStore(string $name = 'WebsiteSearch', string $embeddingModel = ''): bool { return true; }
             public function getStoreData(): string { return 'fileSearchStores/s'; }
             public function deleteStore(): void {}
             public function deleteStoreByResourceName(string $storeName): void {}

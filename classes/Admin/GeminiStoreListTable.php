@@ -34,6 +34,7 @@ class GeminiStoreListTable extends \WP_List_Table {
         return [
             'display_name' => 'Display Name',
             'name' => 'Store',
+            'embedding_model' => 'Embedding Model',
             'status' => 'Status',
             'document_count' => 'Documents',
             'actions' => 'Actions',
@@ -47,6 +48,7 @@ class GeminiStoreListTable extends \WP_List_Table {
         return [
             'display_name' => ['display_name', true],
             'name' => ['name', false],
+            'embedding_model' => ['embedding_model', false],
             'status' => ['status', false],
             'document_count' => ['document_count', false],
         ];
@@ -106,6 +108,15 @@ class GeminiStoreListTable extends \WP_List_Table {
             esc_html($label),
             $isActive ? '<br><small style="color:#646970;">Current plugin store</small>' : ''
         );
+    }
+
+    /**
+     * @param array<string,mixed> $item
+     * @return string
+     */
+    protected function column_embedding_model($item): string {
+        $label = GeminiStoreEmbeddingModel::formatShortLabel((string) ($item['embedding_model'] ?? ''));
+        return $label === '—' ? '—' : '<code>' . esc_html($label) . '</code>';
     }
 
     /**
@@ -184,7 +195,7 @@ class GeminiStoreListTable extends \WP_List_Table {
     private function sortItems(array $items): array {
         $orderby = isset($_GET['orderby']) ? sanitize_key(wp_unslash($_GET['orderby'])) : 'display_name';
         $order = isset($_GET['order']) ? strtolower(sanitize_key(wp_unslash($_GET['order']))) : 'asc';
-        $allowedOrderBy = ['display_name', 'name', 'status', 'document_count'];
+        $allowedOrderBy = ['display_name', 'name', 'embedding_model', 'status', 'document_count'];
         if (!in_array($orderby, $allowedOrderBy, true)) {
             $orderby = 'display_name';
         }

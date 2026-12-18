@@ -53,9 +53,13 @@ class GeminiStoreClient {
         $this->sanitizeConnectionErrorMessageCallback = isset($callbacks['sanitize_connection_error_message']) && is_callable($callbacks['sanitize_connection_error_message']) ? $callbacks['sanitize_connection_error_message'] : null;
     }
 
-    public function createStore(string $name = 'WebsiteSearch'): bool {
+    public function createStore(string $name = 'WebsiteSearch', string $embeddingModel = ''): bool {
         $url = $this->apiBase . '/fileSearchStores';
         $body = ['display_name' => $name . '-' . time()];
+        $normalizedEmbeddingModel = GeminiStoreEmbeddingModel::normalize($embeddingModel);
+        if ($normalizedEmbeddingModel !== '') {
+            $body['embedding_model'] = $normalizedEmbeddingModel;
+        }
         $previousStore = $this->readStoreData();
 
         try {
@@ -311,11 +315,13 @@ class GeminiStoreClient {
         } elseif (!empty($store['display_name'])) {
             $displayName = (string) $store['display_name'];
         }
+        $embeddingModel = (string) ($store['embeddingModel'] ?? $store['embedding_model'] ?? '');
         $storeDocuments = $isActive ? $this->getStoreDocuments($name, $forceRefresh) : [];
 
         return [
             'name' => $name,
             'display_name' => $displayName,
+            'embedding_model' => $embeddingModel,
             'status' => $isActive ? 'Active in plugin' : 'Likely orphaned',
             'status_color' => $isActive ? '#46b450' : '#996800',
             'document_count' => $isActive ? count($storeDocuments) : $this->countStoreDocuments($name),

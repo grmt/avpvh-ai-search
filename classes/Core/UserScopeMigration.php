@@ -67,6 +67,7 @@ class UserScopeMigration {
         'geweb_aisearch_model_status',
         'geweb_aisearch_connection_status',
         'geweb_aisearch_share_gemini_config_with_frontend',
+        'geweb_aisearch_store_embedding_model',
     ];
 
     public static function maybeRun(): void {

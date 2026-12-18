@@ -484,6 +484,8 @@ $fieldHelper = new \Geweb\AISearch\AdminSettingFieldHelper();
                         </td>
                     </tr>
 
+                    <?php GeminiStoreEmbeddingModel::renderSettingsRow((string) ($selectedStoreEmbeddingModel ?? ''), (string) ($activeStoreEmbeddingModel ?? '')); ?>
+
                     <?php if ($storeEnabled): ?>
                         <tr>
                             <th>File Store Created:</th>
@@ -492,7 +494,7 @@ $fieldHelper = new \Geweb\AISearch\AdminSettingFieldHelper();
                                     <input type="checkbox" id="geweb_ai_search_create_store" name="geweb_ai_search_create_store" value="1" />
                                     Create a New Store
                                 </label>
-                                <p class="description">Warning: Recreating the store will delete all indexed documents. You'll need to regenerate the library.</p>
+                                <p class="description">Creates a new Gemini File Search Store using the selected Store Embedding Model above. Warning: Recreating the store resets Gemini index tracking (your local OCR/Markdown cache and Meilisearch index stay intact); regenerate the library afterward to populate the new store.</p>
                             </td>
                         </tr>
                         <?php if (!empty($postTypes)): ?>

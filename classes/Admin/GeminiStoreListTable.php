@@ -83,6 +83,10 @@ class GeminiStoreListTable extends \WP_List_Table {
      * @return string
      */
     protected function column_default($item, $columnName): string {
+        if ($columnName === 'embedding_model') {
+            $label = GeminiStoreEmbeddingModel::formatShortLabel((string) ($item['embedding_model'] ?? ''));
+            return $label === '—' ? '—' : '<code>' . esc_html($label) . '</code>';
+        }
         return isset($item[$columnName]) ? esc_html((string) $item[$columnName]) : '—';
     }
 
@@ -108,15 +112,6 @@ class GeminiStoreListTable extends \WP_List_Table {
             esc_html($label),
             $isActive ? '<br><small style="color:#646970;">Current plugin store</small>' : ''
         );
-    }
-
-    /**
-     * @param array<string,mixed> $item
-     * @return string
-     */
-    protected function column_embedding_model($item): string {
-        $label = GeminiStoreEmbeddingModel::formatShortLabel((string) ($item['embedding_model'] ?? ''));
-        return $label === '—' ? '—' : '<code>' . esc_html($label) . '</code>';
     }
 
     /**

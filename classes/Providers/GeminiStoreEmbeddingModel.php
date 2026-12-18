@@ -30,13 +30,14 @@ class GeminiStoreEmbeddingModel {
      */
     public static function normalize(string $model): string {
         $trimmed = trim($model);
-        if ($trimmed === '') {
-            return '';
+        if ($trimmed === self::MODEL_MULTIMODAL || $trimmed === 'gemini-embedding-2') {
+            return self::MODEL_MULTIMODAL;
+        }
+        if ($trimmed === self::MODEL_TEXT || $trimmed === 'gemini-embedding-001') {
+            return self::MODEL_TEXT;
         }
 
-        $candidate = strpos($trimmed, 'models/') === 0 ? $trimmed : 'models/' . $trimmed;
-        $supported = self::getSupportedOptions();
-        return isset($supported[$candidate]) ? $candidate : '';
+        return '';
     }
 
     /**

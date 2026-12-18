@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use Geweb\AISearch\{
     AdminPageConfigBuilder,
+    AdminPageRenderer,
     AdminSettingsManager,
     Encryption,
     Gemini,
@@ -19,6 +20,9 @@ require_once __DIR__ . '/scripted-wpdb.php';
 
 if (!defined('WEEK_IN_SECONDS')) {
     define('WEEK_IN_SECONDS', 7 * DAY_IN_SECONDS);
+}
+if (!defined('OBJECT')) {
+    define('OBJECT', 'OBJECT');
 }
 if (!function_exists('wp_generate_uuid4')) {
     function wp_generate_uuid4(): string {
@@ -45,6 +49,83 @@ if (!function_exists('delete_transient')) {
 if (!function_exists('current_time')) {
     function current_time(string $type = 'mysql'): string|int {
         return $type === 'timestamp' ? time() : gmdate('Y-m-d H:i:s');
+    }
+}
+if (!function_exists('selected')) {
+    function selected($selected, $current = true, bool $display = true): string {
+        $out = (string) $selected === (string) $current ? " selected='selected'" : '';
+        if ($display) {
+            echo $out;
+        }
+        return $out;
+    }
+}
+if (!function_exists('checked')) {
+    function checked($checked, $current = true, bool $display = true): string {
+        $out = (string) $checked === (string) $current ? " checked='checked'" : '';
+        if ($display) {
+            echo $out;
+        }
+        return $out;
+    }
+}
+if (!function_exists('wp_nonce_field')) {
+    function wp_nonce_field($action = -1, string $name = '_wpnonce', bool $referer = true, bool $display = true): string {
+        $out = '<input type="hidden" name="' . esc_attr($name) . '" value="nonce">';
+        if ($display) {
+            echo $out;
+        }
+        return $out;
+    }
+}
+if (!function_exists('admin_url')) {
+    function admin_url(string $path = ''): string {
+        return 'https://example.test/wp-admin/' . ltrim($path, '/');
+    }
+}
+if (!function_exists('add_query_arg')) {
+    function add_query_arg($args, string $url = ''): string {
+        return is_array($args) ? $url . '?' . http_build_query($args) : $url;
+    }
+}
+if (!function_exists('esc_textarea')) {
+    function esc_textarea(string $text): string {
+        return htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+    }
+}
+if (!function_exists('get_post_types')) {
+    function get_post_types(array $args = [], string $output = 'names'): array {
+        return [];
+    }
+}
+if (!function_exists('get_permalink')) {
+    function get_permalink(int $postId = 0): string {
+        return 'https://example.test/?p=' . $postId;
+    }
+}
+if (!function_exists('get_edit_post_link')) {
+    function get_edit_post_link(int $postId = 0): string {
+        return 'https://example.test/wp-admin/post.php?post=' . $postId;
+    }
+}
+if (!function_exists('get_post_status')) {
+    function get_post_status(int $postId = 0): string {
+        return 'publish';
+    }
+}
+if (!function_exists('wp_date')) {
+    function wp_date(string $format, ?int $timestamp = null): string {
+        return gmdate($format, $timestamp ?? time());
+    }
+}
+if (!function_exists('get_page_by_path')) {
+    function get_page_by_path(string $path) {
+        return null;
+    }
+}
+if (!function_exists('wp_insert_post')) {
+    function wp_insert_post(array $postarr, bool $wp_error = false): int {
+        return 0;
     }
 }
 
@@ -80,6 +161,9 @@ final class GeminiStoreEmbeddingModelTest extends TestCase {
         $_GET = [];
 
         $this->db = new wpdb();
+        $this->db->script = [
+            ['/^SHOW TABLES LIKE /', static fn(string $q): string => str_replace('\\', '', (string) preg_replace("/^SHOW TABLES LIKE '([^']+)'.*/s", '$1', $q))],
+        ];
         $GLOBALS['wpdb'] = $this->db;
     }
 
@@ -202,9 +286,10 @@ final class GeminiStoreEmbeddingModelTest extends TestCase {
         $sortable = (new ReflectionMethod(GeminiStoreListTable::class, 'get_sortable_columns'))->invoke($table);
         self::assertSame(['embedding_model', false], $sortable['embedding_model'] ?? null);
 
-        $colMethod = new ReflectionMethod(GeminiStoreListTable::class, 'column_embedding_model');
-        self::assertSame('<code>gemini-embedding-2</code>', $colMethod->invoke($table, ['embedding_model' => 'models/gemini-embedding-2']));
-        self::assertSame('—', $colMethod->invoke($table, ['embedding_model' => '']));
+        $colMethod = new ReflectionMethod(GeminiStoreListTable::class, 'column_default');
+        self::assertSame('<code>gemini-embedding-2</code>', $colMethod->invoke($table, ['embedding_model' => 'models/gemini-embedding-2'], 'embedding_model'));
+        self::assertSame('—', $colMethod->invoke($table, ['embedding_model' => ''], 'embedding_model'));
+        self::assertSame('fileSearchStores/a', $colMethod->invoke($table, ['name' => 'fileSearchStores/a'], 'name'));
 
         $_GET['orderby'] = 'embedding_model';
         $_GET['order'] = 'desc';
@@ -285,5 +370,17 @@ final class GeminiStoreEmbeddingModelTest extends TestCase {
         self::assertSame('', $providerContext['activeStoreEmbeddingModel']);
         self::assertSame('models/gemini-embedding-001', $providerContext['selectedStoreEmbeddingModel']);
         self::assertArrayHasKey('models/gemini-embedding-2', $providerContext['storeEmbeddingModelOptions']);
+
+        // Render the admin settings template end-to-end with an active store to verify the Store Embedding Model row.
+        UserScope::updateSharedSearchScopedOption('geweb_aisearch_gemini_store', 'fileSearchStores/active-store', false);
+        UserScope::updateSharedSearchScopedOption('geweb_aisearch_gemini_store_documents_cache', ['fileSearchStores/active-store' => []], false);
+        UserScope::updateSharedSearchScopedOption('geweb_aisearch_gemini_store_documents_cache_time', ['fileSearchStores/active-store' => time()], false);
+        $context = $builder->build();
+        ob_start();
+        (new AdminPageRenderer())->render($context);
+        $pageHtml = (string) ob_get_clean();
+        self::assertStringContainsString('geweb_ai_search_store_embedding_model', $pageHtml);
+        self::assertStringContainsString('Active store embedding model: <code>gemini-embedding-2</code>', $pageHtml);
+        self::assertStringContainsString('geweb_ai_search_create_store', $pageHtml);
     }
 }

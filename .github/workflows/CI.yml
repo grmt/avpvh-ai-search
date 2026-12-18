@@ -39,12 +39,12 @@ jobs:
           path: build
 
   # Shared with the other own plugins: declared PHP floor, syntax on 8.4 and
-  # 8.5, PHPCompatibility, naming style and the WordPress.org Plugin Check on
+  # 8.6, PHPCompatibility, naming style and the WordPress.org Plugin Check on
   # the build.
   plugin-checks:
     name: "Shared"
     needs: build
-    uses: grmt/wp-plugin-ci/.github/workflows/plugin-checks.yml@3cad326de13d0e8db710441bd77b0ea638f786a8
+    uses: grmt/wp-plugin-ci/.github/workflows/plugin-checks.yml@d30d1fcc8c271589c00d0759bfb61749ee2e297b
     with:
       slug: avpvh-ai-search
       artifact: build-artifact
@@ -125,7 +125,7 @@ jobs:
   quality:
     name: "Quality"
     needs: directory-tests
-    uses: grmt/wp-plugin-ci/.github/workflows/quality.yml@9f3b44b867b9dc2af0b4d64d0081fdf32a0de735
+    uses: grmt/wp-plugin-ci/.github/workflows/quality.yml@d30d1fcc8c271589c00d0759bfb61749ee2e297b
     permissions:
       contents: read
       id-token: write

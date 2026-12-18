@@ -308,16 +308,15 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
             delete_post_meta($postId, self::META_MARKDOWN_BYTES);
             $this->setStatus($postId, 'removing');
             $this->schedulePostProcessing($postId, 'delete');
-            return;
-        }
+        } else {
+            if ($post->post_type !== 'attachment') {
+                $this->refreshLocalMarkdownCache($postId);
+            }
 
-        if ($post->post_type !== 'attachment') {
-            $this->refreshLocalMarkdownCache($postId);
+            $this->setStatus($postId, 'uploading');
+            PostIndexSyncHelper::markQueued($postId);
+            $this->schedulePostProcessing($postId, 'index');
         }
-
-        $this->setStatus($postId, 'uploading');
-        PostIndexSyncHelper::markQueued($postId);
-        $this->schedulePostProcessing($postId, 'index');
     }
 
     private function refreshLocalMarkdownCache(int $postId): void {
@@ -812,14 +811,9 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
             return;
         }
 
-        if ($this->isExcluded($postId)) {
-            $this->deleteDocumentForPost($postId, 'excluded');
-            PostIndexSyncHelper::resetRetryState($postId);
-            return;
-        }
-
-        if ($post->post_status !== 'publish' || $post->post_password !== '') {
-            $this->deleteDocumentForPost($postId, 'not_indexed');
+        if ($this->isExcluded($postId) || $post->post_status !== 'publish' || $post->post_password !== '') {
+            $status = $this->isExcluded($postId) ? 'excluded' : 'not_indexed';
+            $this->deleteDocumentForPost($postId, $status);
             PostIndexSyncHelper::resetRetryState($postId);
             return;
         }
@@ -1240,29 +1234,29 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
         $post = get_post($postId);
         $result = $this->validateIndexablePost($postId, $post);
 
-        if ($result !== null) {
-            return $result;
-        }
-
-        if ($this->isExcluded($postId)) {
-            delete_post_meta($postId, self::META_EXCLUDE);
-        }
-
-        try {
-            $markdown = (new HTML2MD())->convert($postId);
-            if (!$markdown) {
-                return $this->buildIndexFailureResult($postId, 'Could not convert post content for indexing.', $excludeOnFailure);
+        if ($result === null) {
+            if ($this->isExcluded($postId)) {
+                delete_post_meta($postId, self::META_EXCLUDE);
             }
 
-            (new MarkdownCacheStore())->saveMarkdown($postId, $markdown);
-            update_post_meta($postId, self::META_MARKDOWN_BYTES, (string) strlen($markdown));
-            $this->uploadPostMarkdown($postId, $markdown);
-            PostIndexSyncHelper::resetRetryState($postId);
-            return ['success' => true, 'message' => 'Indexed successfully.'];
-        } catch (\Throwable $e) {
-            $this->lastIndexError = $e;
-            return $this->buildIndexFailureResult($postId, $e->getMessage(), $excludeOnFailure);
+            try {
+                $markdown = (new HTML2MD())->convert($postId);
+                if (!$markdown) {
+                    $result = $this->buildIndexFailureResult($postId, 'Could not convert post content for indexing.', $excludeOnFailure);
+                } else {
+                    (new MarkdownCacheStore())->saveMarkdown($postId, $markdown);
+                    update_post_meta($postId, self::META_MARKDOWN_BYTES, (string) strlen($markdown));
+                    $this->uploadPostMarkdown($postId, $markdown);
+                    PostIndexSyncHelper::resetRetryState($postId);
+                    $result = ['success' => true, 'message' => 'Indexed successfully.'];
+                }
+            } catch (\Throwable $e) {
+                $this->lastIndexError = $e;
+                $result = $this->buildIndexFailureResult($postId, $e->getMessage(), $excludeOnFailure);
+            }
         }
+
+        return $result;
     }
 
     /**

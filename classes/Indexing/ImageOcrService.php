@@ -133,11 +133,7 @@ class ImageOcrService {
     private function getOrCreateAttachmentProcessedText(int $attachmentId, string $mode, bool $allowRemoteOcr = true): string {
         $filePath = get_attached_file($attachmentId);
         $filePath = is_string($filePath) ? $filePath : '';
-        if ($filePath === '' || !is_readable($filePath)) {
-            return '';
-        }
-
-        $fileHash = hash_file('sha256', $filePath);
+        $fileHash = ($filePath !== '' && is_readable($filePath)) ? hash_file('sha256', $filePath) : false;
         if (!is_string($fileHash) || $fileHash === '') {
             return '';
         }
@@ -149,36 +145,43 @@ class ImageOcrService {
         if ($storedHash === $fileHash && trim($storedText) !== '') {
             return $storedText;
         }
-        if (!$allowRemoteOcr) {
-            return '';
+
+        $processedText = $allowRemoteOcr
+            ? $this->fetchRemoteProcessedText($attachmentId, $filePath, $mode)
+            : '';
+        if ($processedText !== '') {
+            update_post_meta($attachmentId, $textMetaKey, $processedText);
+            update_post_meta($attachmentId, $hashMetaKey, $fileHash);
         }
 
-        $mimeType = (new DocumentStore())->resolveMimeType($filePath);
+        return $processedText;
+    }
+
+    private function fetchRemoteProcessedText(int $attachmentId, string $filePath, string $mode): string {
+        $mimeType = $this->resolveAttachmentImageMimeType($attachmentId, $filePath);
         if ($mimeType === '') {
-            $mimeType = get_post_mime_type($attachmentId);
-            $mimeType = is_string($mimeType) ? trim($mimeType) : '';
-        }
-        if ($mimeType === '' || strpos($mimeType, 'image/') !== 0) {
             return '';
         }
 
         try {
             $provider = ProviderFactory::make();
-            $processedText = $mode === self::MODE_DESCRIBE
+            return $mode === self::MODE_DESCRIBE
                 ? trim($provider->describeImage($filePath, $mimeType))
                 : trim($provider->extractImageText($filePath, $mimeType));
         } catch (\Exception $e) {
             error_log('geweb-ai-search: image processing failed for attachment ' . $attachmentId . ': ' . $e->getMessage());
             return '';
         }
+    }
 
-        if ($processedText === '') {
-            return '';
+    private function resolveAttachmentImageMimeType(int $attachmentId, string $filePath): string {
+        $mimeType = (new DocumentStore())->resolveMimeType($filePath);
+        if ($mimeType === '') {
+            $postMime = get_post_mime_type($attachmentId);
+            $mimeType = is_string($postMime) ? trim($postMime) : '';
         }
 
-        update_post_meta($attachmentId, $textMetaKey, $processedText);
-        update_post_meta($attachmentId, $hashMetaKey, $fileHash);
-        return $processedText;
+        return ($mimeType !== '' && strpos($mimeType, 'image/') === 0) ? $mimeType : '';
     }
 
     private function resolveAttachmentIdFromUrl(string $url): int {

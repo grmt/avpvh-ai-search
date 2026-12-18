@@ -22,6 +22,10 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/security-stubs.php';
 require_once __DIR__ . '/scripted-wpdb.php';
 
+if (!defined('WEEK_IN_SECONDS')) {
+    define('WEEK_IN_SECONDS', 7 * DAY_IN_SECONDS);
+}
+
 if (!function_exists('wp_next_scheduled')) {
     function wp_next_scheduled(string $hook, array $args = []) {
         return $GLOBALS['security_scheduled'][$hook] ?? false;
@@ -128,6 +132,11 @@ if (!function_exists('disabled')) {
 if (!function_exists('wp_timezone')) {
     function wp_timezone(): DateTimeZone {
         return new DateTimeZone('UTC');
+    }
+}
+if (!function_exists('wp_check_filetype')) {
+    function wp_check_filetype(string $filename, $mimes = null): array {
+        return ['ext' => '', 'type' => ''];
     }
 }
 
@@ -544,7 +553,8 @@ final class PostIndexSyncTest extends TestCase {
 
     public function testLocalMarkdownConversionUsesCachedOcrAndSkipsRemoteOcr(): void {
         $imgPath = $GLOBALS['avpvh_test_uploads_dir'] . '/ocr-sample.png';
-        file_put_contents($imgPath, 'fake-png-bytes');
+        // Minimal valid 1x1 PNG so finfo detects image/png.
+        file_put_contents($imgPath, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='));
         $fileHash = hash_file('sha256', $imgPath);
         $imgUrl = 'https://example.test/wp-content/uploads/ocr-sample.png';
 
@@ -573,7 +583,23 @@ final class PostIndexSyncTest extends TestCase {
         self::assertIsString($pageMarkdownWithoutCache);
         self::assertSame([], $GLOBALS['security_http']);
 
-        // Cached OCR text with allowRemoteOcr=false: included in both attachment and page Markdown.
+        // Remote OCR failure (missing API key) is caught cleanly and returns null.
+        self::assertNull((new ImageOcrService())->buildAttachmentMarkdown(200, true));
+
+        // Remote OCR success stores the extracted text and hash in post meta.
+        $GLOBALS['avpvh_test_options']['geweb_aisearch_api_key_encrypted'] = Encryption::encrypt('ocr-key');
+        $GLOBALS['security_http_responses'] = [
+            ['response' => ['code' => 200], 'body' => json_encode([
+                'candidates' => [['content' => ['parts' => [['text' => 'Remote OCR tekst uit scan.']]]]],
+            ])],
+        ];
+        $remoteAttachmentMarkdown = (new ImageOcrService())->buildAttachmentMarkdown(200, true);
+        self::assertIsString($remoteAttachmentMarkdown);
+        self::assertStringContainsString('Remote OCR tekst uit scan.', $remoteAttachmentMarkdown);
+        self::assertSame($fileHash, get_post_meta(200, 'geweb_aisearch_attachment_ocr_hash', true));
+
+        // Cached OCR text with allowRemoteOcr=false: included in both attachment and page Markdown without HTTP calls.
+        $GLOBALS['security_http'] = [];
         $GLOBALS['security_post_meta'][200]['geweb_aisearch_attachment_ocr_hash'] = $fileHash;
         $GLOBALS['security_post_meta'][200]['geweb_aisearch_attachment_ocr_text'] = 'Gecachte OCR tekst uit scan.';
         $attachmentMarkdown = (new HTML2MD())->convert(200, false);
@@ -584,6 +610,16 @@ final class PostIndexSyncTest extends TestCase {
         self::assertIsString($pageMarkdownWithCache);
         self::assertStringContainsString('Gecachte OCR tekst uit scan.', $pageMarkdownWithCache);
         self::assertSame([], $GLOBALS['security_http']);
+
+        // Non-image file content and missing file both return null cleanly.
+        $txtPath = $GLOBALS['avpvh_test_uploads_dir'] . '/not-an-image.txt';
+        file_put_contents($txtPath, 'plain text');
+        $GLOBALS['post_sync_attached_files'][200] = $txtPath;
+        $GLOBALS['post_sync_mime_types'][200] = 'text/plain';
+        self::assertNull((new ImageOcrService())->buildAttachmentMarkdown(200, true));
+
+        $GLOBALS['post_sync_attached_files'][200] = '';
+        self::assertNull((new ImageOcrService())->buildAttachmentMarkdown(200, true));
     }
 
     public function testPassageIndexRefreshesStaleMarkdownHandlesFreshCacheAndFallsBackOnError(): void {

@@ -58,7 +58,7 @@ class PassageIndex {
     /** (Re)index one post's passages, or remove them when it is no longer public. */
     public function indexPost(int $postId): void {
         $post = get_post($postId);
-        $markdown = $post instanceof \WP_Post && self::isPublic($post) ? $this->resolvePostMarkdown($post) : '';
+        $markdown = $post instanceof \WP_Post && self::isPublic($post) ? PostIndexSyncHelper::resolveFreshPostMarkdown($post) : '';
         $scope = $this->scopeOf($postId);
         $documents = $markdown === '' ? [] : self::buildDocuments('post-' . $postId, [
             'source_type' => 'post',
@@ -68,40 +68,6 @@ class PassageIndex {
             'workspace_ids' => [$scope],
         ], $markdown);
         $this->replaceSource('post-' . $postId, $documents);
-    }
-
-    /**
-     * Read cached Markdown for a post, refreshing it locally when the post was
-     * modified after the cache snapshot was written.
-     */
-    private function resolvePostMarkdown(\WP_Post $post): string {
-        $markdown = MarkdownCacheStore::findLatestMarkdown($post->ID);
-        if ($post->post_type === 'attachment' || !function_exists('get_post_modified_time')) {
-            return $markdown;
-        }
-
-        $modifiedAt = (int) get_post_modified_time('U', true, $post->ID);
-        if ($modifiedAt <= 0) {
-            return $markdown;
-        }
-
-        $cachedUpdatedAt = MarkdownCacheStore::findLatestUpdatedAt($post->ID);
-        if ($markdown !== '' && ($cachedUpdatedAt <= 0 || $modifiedAt <= $cachedUpdatedAt)) {
-            return $markdown;
-        }
-
-        try {
-            $fresh = (new HTML2MD())->convert($post->ID, false);
-            if (is_string($fresh) && trim($fresh) !== '') {
-                (new MarkdownCacheStore())->saveMarkdown($post->ID, $fresh, false);
-                update_post_meta($post->ID, 'geweb_aisearch_markdown_bytes', (string) strlen($fresh));
-                return $fresh;
-            }
-        } catch (\Throwable $error) {
-            error_log('geweb-ai-search: failed to refresh stale markdown for post ' . $post->ID . ': ' . $error->getMessage());
-        }
-
-        return $markdown;
     }
 
     /** (Re)index one referenced document's passages. Chat archive documents stay out. */

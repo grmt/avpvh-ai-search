@@ -96,23 +96,58 @@ class PostIndexSyncHelper {
         $queuedAt = $state['queued_at'];
         $lastErrorAt = $state['last_error_at'];
         $retryCount = $state['retry_count'];
+        $needsSync = false;
 
         if ($status === 'uploading' || $status === 'pending') {
-            return $queuedAt <= 0 || ($now - $queuedAt) >= self::STALE_UPLOADING_SECONDS;
-        }
-
-        if ($lastIndexed > 0 && $modifiedAt > $lastIndexed) {
+            $needsSync = $queuedAt <= 0 || ($now - $queuedAt) >= self::STALE_UPLOADING_SECONDS;
+        } elseif ($lastIndexed > 0 && $modifiedAt > $lastIndexed) {
             $exhaustedForCurrentEdit = $status === 'error'
                 && $retryCount >= self::MAX_AUTO_RETRIES
                 && $lastErrorAt >= $modifiedAt;
-            return !$exhaustedForCurrentEdit;
+            $needsSync = !$exhaustedForCurrentEdit;
+        } elseif ($status === 'error' && $retryCount < self::MAX_AUTO_RETRIES) {
+            $needsSync = $lastErrorAt <= 0 || ($now - $lastErrorAt) >= self::ERROR_RECONCILE_COOLDOWN_SECONDS;
         }
 
-        if ($status === 'error' && $retryCount < self::MAX_AUTO_RETRIES) {
-            return $lastErrorAt <= 0 || ($now - $lastErrorAt) >= self::ERROR_RECONCILE_COOLDOWN_SECONDS;
+        return $needsSync;
+    }
+
+    /**
+     * Read cached Markdown for a post, refreshing it locally when the post was
+     * modified after the cache snapshot was written.
+     */
+    public static function resolveFreshPostMarkdown(\WP_Post $post): string {
+        $markdown = MarkdownCacheStore::findLatestMarkdown($post->ID);
+        if (!self::shouldRefreshCachedMarkdown($post, $markdown)) {
+            return $markdown;
         }
 
-        return false;
+        try {
+            $fresh = (new HTML2MD())->convert($post->ID, false);
+            if (is_string($fresh) && trim($fresh) !== '') {
+                (new MarkdownCacheStore())->saveMarkdown($post->ID, $fresh, false);
+                update_post_meta($post->ID, 'geweb_aisearch_markdown_bytes', (string) strlen($fresh));
+                $markdown = $fresh;
+            }
+        } catch (\Throwable $error) {
+            error_log('geweb-ai-search: failed to refresh stale markdown for post ' . $post->ID . ': ' . $error->getMessage());
+        }
+
+        return $markdown;
+    }
+
+    private static function shouldRefreshCachedMarkdown(\WP_Post $post, string $cachedMarkdown): bool {
+        if ($post->post_type === 'attachment' || !function_exists('get_post_modified_time')) {
+            return false;
+        }
+
+        $modifiedAt = (int) get_post_modified_time('U', true, $post->ID);
+        if ($modifiedAt <= 0) {
+            return false;
+        }
+
+        $cachedUpdatedAt = MarkdownCacheStore::findLatestUpdatedAt($post->ID);
+        return $cachedMarkdown === '' || ($cachedUpdatedAt > 0 && $modifiedAt > $cachedUpdatedAt);
     }
 
     /**

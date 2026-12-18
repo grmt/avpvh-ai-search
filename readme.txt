@@ -4,7 +4,7 @@ Tags: search, ai, gemini, artificial intelligence, semantic search
 Requires at least: 7.1
 Tested up to: 7.1
 Requires PHP: 8.4
-Stable tag: 3.1.0
+Stable tag: 3.2.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: avpvh-ai-search
@@ -170,6 +170,12 @@ Available filters:
 * `geweb_aisearch_ai_textarea_placeholder` - AI question textarea placeholder
 
 == Changelog ==
+
+= 3.2.0 =
+* Added: group admins can share Gemini API keys down their group tree with per-key usage overviews, LDAP group resolution, and cross-site key brokering for tenant sites.
+* Fixed: page updates now refresh the Markdown cache and Meilisearch passage index immediately on save, schedule WP-Cron jobs as due immediately, preserve workspace scope during background indexing, upload replacement Gemini documents before deleting old ones, retry transient failures with backoff, run an hourly catch-up sync for out-of-sync pages, and refresh stale cached Markdown during passage index rebuilds.
+* Fixed: AI chat job polling recovers cleanly from stalled streams and reports stalled responses accurately.
+* Fixed: stricter validation of referenced file paths and email attachment MIME headers.
 
 = 3.1.0 =
 * Added: members can save their own Gemini API key (🔑 "Your Gemini key" in the workspace). Their AI answers then come from the shared passage index and are billed to their key, not to the site.

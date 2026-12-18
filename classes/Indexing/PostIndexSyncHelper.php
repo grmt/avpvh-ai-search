@@ -181,12 +181,8 @@ class PostIndexSyncHelper {
             'order' => 'DESC',
         ]));
 
-        if (!is_array($candidateIds)) {
-            return [];
-        }
-
         $dueIds = [];
-        foreach ($candidateIds as $rawId) {
+        foreach ((array) $candidateIds as $rawId) {
             $postId = (int) $rawId;
             if ($postId > 0 && !$isExcluded($postId) && self::postNeedsSync($postId, $currentTime)) {
                 $dueIds[] = $postId;

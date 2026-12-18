@@ -175,13 +175,9 @@ class ImageOcrService {
     }
 
     private function resolveAttachmentImageMimeType(int $attachmentId, string $filePath): string {
-        $mimeType = (new DocumentStore())->resolveMimeType($filePath);
-        if ($mimeType === '') {
-            $postMime = get_post_mime_type($attachmentId);
-            $mimeType = is_string($postMime) ? trim($postMime) : '';
-        }
-
-        return ($mimeType !== '' && strpos($mimeType, 'image/') === 0) ? $mimeType : '';
+        $detected = (new DocumentStore())->resolveMimeType($filePath);
+        $mimeType = $detected !== '' ? $detected : trim((string) get_post_mime_type($attachmentId));
+        return strpos($mimeType, 'image/') === 0 ? $mimeType : '';
     }
 
     private function resolveAttachmentIdFromUrl(string $url): int {

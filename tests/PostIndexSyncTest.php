@@ -680,6 +680,17 @@ final class PostIndexSyncTest extends TestCase {
         (new PassageIndex($meili))->indexPost(60);
         $docCalls = array_values(array_filter($calls, static fn(array $c): bool => $c[0] === 'POST' && str_contains($c[1], '/documents?primaryKey=id')));
         self::assertStringContainsString('Oude tekst uit augustus.', $docCalls[0][2][0]['content']);
+
+        // 4. Attachments keep cached Markdown without running HTML2MD refresh.
+        $attachment = new WP_Post('');
+        $attachment->ID = 61;
+        $attachment->post_type = 'attachment';
+        $this->db->script = [
+            ['/^SHOW TABLES LIKE /', static fn(string $q): string => str_replace('\\', '', (string) preg_replace("/^SHOW TABLES LIKE '([^']+)'.*/s", '$1', $q))],
+            ["/^SELECT markdown FROM `wp_geweb_ai_markdown_cache` WHERE post_id = 61 /", '# Attachment cache'],
+        ];
+        $GLOBALS['wpdb'] = $this->db;
+        self::assertSame('# Attachment cache', PostIndexSyncHelper::resolveFreshPostMarkdown($attachment));
     }
 
     public function testUninstallUnschedulesSyncCatchUpHook(): void {

@@ -1240,16 +1240,12 @@ class PostIndexManager { // NOSONAR - This is the main orchestration point for a
             }
 
             try {
-                $markdown = (new HTML2MD())->convert($postId);
-                if (!$markdown) {
-                    $result = $this->buildIndexFailureResult($postId, 'Could not convert post content for indexing.', $excludeOnFailure);
-                } else {
-                    (new MarkdownCacheStore())->saveMarkdown($postId, $markdown);
-                    update_post_meta($postId, self::META_MARKDOWN_BYTES, (string) strlen($markdown));
-                    $this->uploadPostMarkdown($postId, $markdown);
-                    PostIndexSyncHelper::resetRetryState($postId);
-                    $result = ['success' => true, 'message' => 'Indexed successfully.'];
-                }
+                $markdown = (string) (new HTML2MD())->convert($postId);
+                (new MarkdownCacheStore())->saveMarkdown($postId, $markdown);
+                update_post_meta($postId, self::META_MARKDOWN_BYTES, (string) strlen($markdown));
+                $this->uploadPostMarkdown($postId, $markdown);
+                PostIndexSyncHelper::resetRetryState($postId);
+                $result = ['success' => true, 'message' => 'Indexed successfully.'];
             } catch (\Throwable $e) {
                 $this->lastIndexError = $e;
                 $result = $this->buildIndexFailureResult($postId, $e->getMessage(), $excludeOnFailure);

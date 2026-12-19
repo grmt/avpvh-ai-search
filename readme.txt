@@ -4,7 +4,7 @@ Tags: search, ai, gemini, artificial intelligence, semantic search
 Requires at least: 7.1
 Tested up to: 7.1
 Requires PHP: 8.4
-Stable tag: 3.3.0
+Stable tag: 3.4.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: avpvh-ai-search
@@ -170,6 +170,10 @@ Available filters:
 * `geweb_aisearch_ai_textarea_placeholder` - AI question textarea placeholder
 
 == Changelog ==
+
+= 3.4.0 =
+* Added: Store Embedding Model setting in General settings (`models/gemini-embedding-2` multimodal or `models/gemini-embedding-001` text-only) passed on `POST /v1beta/fileSearchStores`, plus active-store display and a sortable Embedding Model column on the Gemini Stores tab.
+* Fixed: checking "Create a New Store" in General settings now recreates the store using the already-saved API key and selected embedding model without requiring the API key to be re-entered (while keeping local OCR/Markdown caches and Meilisearch intact).
 
 = 3.3.0 =
 * Added: local Markdown extraction for text-native PDFs (page-by-page headings), XLSX/XLSM spreadsheets, DOCX documents, and TXT/MD/CSV files so Meilisearch passage search (`avpvh_passages`) covers uploaded referenced documents both on Gemini upload and during "Rebuild search index" without overwriting existing OCR / Document AI / Gemini Vision transcriptions.

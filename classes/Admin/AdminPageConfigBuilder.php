@@ -159,6 +159,7 @@ class AdminPageConfigBuilder {
         );
 
         return [
+            'activeStoreEmbeddingModel' => GeminiStoreEmbeddingModel::findActiveStoreEmbeddingModel($provider),
             'storeEnabled' => !empty($provider->getStoreData()),
             'connectionStatus' => $provider->getConnectionStatus(),
             'defaultModel' => $provider->getDefaultModel($models),
@@ -171,6 +172,8 @@ class AdminPageConfigBuilder {
             'models' => $models,
             'officialLatestAliases' => $modelHintsBuilder->buildOfficialLatestAliases(),
             'selectedModel' => $selectedModel,
+            'selectedStoreEmbeddingModel' => GeminiStoreEmbeddingModel::getConfigured(),
+            'storeEmbeddingModelOptions' => GeminiStoreEmbeddingModel::getSupportedOptions(),
             'workingModelHints' => $modelHintsBuilder->buildWorkingModelHints($models, $modelStatuses),
         ];
     }

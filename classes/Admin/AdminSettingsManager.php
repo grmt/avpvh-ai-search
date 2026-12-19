@@ -74,27 +74,40 @@ class AdminSettingsManager {
      * @return void
      */
     private function handleSubmittedApiKey(): void {
+        if (isset($_POST['geweb_ai_search_store_embedding_model'])) {
+            GeminiStoreEmbeddingModel::saveConfigured(
+                sanitize_text_field(wp_unslash($_POST['geweb_ai_search_store_embedding_model']))
+            );
+        }
+
         $submittedApiKey = $this->getSubmittedApiKey();
-        if ($submittedApiKey === '') {
+        $recreateRequested = !empty($_POST['geweb_ai_search_create_store']);
+        if ($submittedApiKey === '' && !$recreateRequested) {
             return;
         }
 
-        $encryption = new Encryption();
-        $encryption->saveApiKey($submittedApiKey);
-
-        $provider = ProviderFactory::make();
-        $provider->clearModelsCache();
-        $connectionStatus = $provider->validateConnection();
-        $shouldCreateStore = ($connectionStatus['status'] ?? '') === 'ok'
-            && (empty($provider->getStoreData()) || isset($_POST['geweb_ai_search_create_store']));
-        if (!$shouldCreateStore) {
+        $provider = $this->prepareProviderForStoreAction($submittedApiKey);
+        if ($provider === null) {
             return;
         }
 
-        $storeCreated = $provider->createStore();
-        if ($storeCreated && isset($_POST['geweb_ai_search_create_store'])) {
+        $shouldCreateStore = empty($provider->getStoreData()) || $recreateRequested;
+        if ($shouldCreateStore && $provider->createStore('WebsiteSearch', GeminiStoreEmbeddingModel::getConfigured()) && $recreateRequested) {
             $this->clearLocalIndexTracking();
         }
+    }
+
+    private function prepareProviderForStoreAction(string $submittedApiKey): ?AIProviderInterface {
+        $encryption = new Encryption();
+        if ($submittedApiKey !== '') {
+            $encryption->saveApiKey($submittedApiKey);
+            $provider = ProviderFactory::make();
+            $provider->clearModelsCache();
+            $connectionStatus = $provider->validateConnection();
+            return ($connectionStatus['status'] ?? '') === 'ok' ? $provider : null;
+        }
+
+        return $encryption->getApiKey() !== '' ? ProviderFactory::make() : null;
     }
 
     /**

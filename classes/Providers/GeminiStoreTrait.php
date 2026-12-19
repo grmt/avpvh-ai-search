@@ -4,8 +4,8 @@ namespace Geweb\AISearch;
 defined('ABSPATH') || exit;
 
 trait GeminiStoreTrait {
-    public function createStore(string $name = 'WebsiteSearch'): bool {
-        return $this->createStoreClient()->createStore($name);
+    public function createStore(string $name = 'WebsiteSearch', string $embeddingModel = ''): bool {
+        return $this->createStoreClient()->createStore($name, $embeddingModel);
     }
 
     public function getStoreData(): string {

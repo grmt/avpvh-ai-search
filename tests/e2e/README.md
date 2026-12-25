@@ -2,7 +2,9 @@
 
 Playwright tests for the AI workspace (`/ai-search/`) and the admin screens. They replace the
 `wp:test`, `wp:ipad-test` and `wp:mobile-test` modes of the old geweb-ai-search-devtools repo,
-and they run in CI on every pull request.
+and they run in CI on every pull request. Login, screen sizes, failure artefacts and the CI job
+come from [grmt/wp-plugin-ci](https://github.com/grmt/wp-plugin-ci#browser-tests-playwright)
+(`defineWpConfig()` in `playwright.config.js`, the workflow `e2e.yml`); the sizes below are set here.
 
 | Project | Size | What runs |
 |---|---|---|
@@ -11,6 +13,7 @@ and they run in CI on every pull request.
 | `mobile` | 412×925, touch | workspace, incl. tabs and swipe |
 | `mobile-landscape` | 925×412, touch | workspace |
 | `tablet` | iPad Pro 11 | workspace |
+| `security` | none, logged out | `sanitizers.spec.js` |
 
 ## Run locally (test WordPress in Docker)
 

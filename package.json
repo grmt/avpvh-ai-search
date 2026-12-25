@@ -22,7 +22,8 @@
   "devDependencies": {
     "@playwright/test": "^1.64.1",
     "@wordpress/env": "^12.1.0",
-    "eslint": "^10.15.0"
+    "eslint": "^10.15.0",
+    "wp-plugin-ci": "github:grmt/wp-plugin-ci#5b84c8eea9ad96c0d4ab41132b82accd8152cef6"
   },
   "overrides": {
     "@wordpress/env": {

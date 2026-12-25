@@ -156,43 +156,16 @@ jobs:
       - name: "Lint JavaScript"
         run: npm run lint
 
-  # Browser tests (Playwright) against a fresh WordPress from wp-env.
+  # Browser tests (Playwright) against a fresh WordPress from wp-env, on
+  # grmt/wp-plugin-ci's shared workflow (keep the commit in step with the
+  # wp-plugin-ci devDependency in package.json). No Composer: wp-env mounts
+  # the checkout, and the tests never needed vendor/.
   e2e:
     name: "Browser tests"
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: "Checkout"
-        uses: actions/checkout@v7
-
-      - name: "Set up Node.js and npm"
-        uses: grmt/wp-plugin-ci/.github/actions/setup-node-npm@a992729bd480a40e656fe2a7dbb9d1f37e60cbd8
-        with:
-          cache: npm
-
-      - name: "Install NPM dependencies"
-        run: npm ci --ignore-scripts
-
-      # The locked Playwright from node_modules, not an on-demand npx download.
-      - name: "Install Chromium"
-        run: npm run e2e:install-browser
-
-      - name: "Start WordPress (wp-env)"
-        run: npm run e2e:env:start
-
-      - name: "Run browser tests"
-        run: npm run test:e2e
-
-      - name: "Upload report"
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: "playwright-report"
-          path: |
-            playwright-report/
-            test-results/e2e/
-          retention-days: 14
-          if-no-files-found: ignore
+    uses: grmt/wp-plugin-ci/.github/workflows/e2e.yml@5b84c8eea9ad96c0d4ab41132b82accd8152cef6
+    with:
+      config: tests/e2e/playwright.config.js
+      composer: false
 
   # Sonar's PR parameters are explicit for manual runs; do not create an
   # unrelated long-lived branch analysis for a review branch.

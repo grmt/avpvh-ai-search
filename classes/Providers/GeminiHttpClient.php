@@ -254,11 +254,19 @@ class GeminiHttpClient {
             // The WordPress HTTP API buffers the whole response; streaming the
             // answer token by token needs cURL's write callback.
             // phpcs:disable WordPress.WP.AlternativeFunctions.curl_curl_init, WordPress.WP.AlternativeFunctions.curl_curl_setopt_array, WordPress.WP.AlternativeFunctions.curl_curl_exec, WordPress.WP.AlternativeFunctions.curl_curl_getinfo, WordPress.WP.AlternativeFunctions.curl_curl_error
+            // Psalm 7.52 maps call_user_func() on a stored callback to the wrong
+            // closure and so traces an exception message into $url. The URL is
+            // Gemini's API base with a validated model name
+            // (GeminiSearchCoordinator::executeSearchRequest()), never request input.
+            /** @psalm-suppress TaintedSSRF, TaintedFile -- false positive, see above */
             $curl = curl_init($url);
             if ($curl === false) {
                 throw new \Exception('Could not initialize cURL for Gemini streaming request.');
             }
 
+            // The same Psalm 7.52 mix-up traces a status message into the
+            // timeouts; they are integers from this plugin's own settings.
+            /** @psalm-suppress TaintedSleep -- false positive, see above */
             curl_setopt_array($curl, [
                 CURLOPT_POST => true,
                 CURLOPT_POSTFIELDS => $encodedBody,

@@ -10,4 +10,3 @@ docs/*-audit-*.md
 # Browser tests
 test-results/
 playwright-report/
-tests/e2e/.auth/

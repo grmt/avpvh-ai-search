@@ -8,8 +8,10 @@ use Geweb\AISearch\{
     WP
 };
 use PHPUnit\Framework\TestCase;
+use SebastianBergmann\CodeCoverage\Data\RawCodeCoverageData;
 
 require_once __DIR__ . '/security-stubs.php';
+require_once __DIR__ . '/scripted-wpdb.php';
 
 if (!defined('AVPVH_SRCH_URL')) {
     define('AVPVH_SRCH_URL', 'https://example.test/wp-content/plugins/avpvh-ai-search/');
@@ -94,6 +96,30 @@ final class SettingsFeedbackTest extends TestCase {
         self::assertStringContainsString('changed shared AI settings', (string) get_transient(WP::CONFLICT_NOTICE_TRANSIENT . '1'));
     }
 
+    public function testASuccessfulSaveGoesBackWithTheSavedFlag(): void {
+        $GLOBALS['wpdb'] = new wpdb();
+        $GLOBALS['avpvh_test_referer'] = 'https://example.test/wp-admin/admin.php?page=geweb-ai-search&geweb_tab=general';
+
+        $url = WP::saveSettingsAndGetRedirectUrl();
+
+        self::assertStringContainsString('geweb_tab=general', $url);
+        self::assertStringContainsString('geweb_saved=1', $url);
+    }
+
+    public function testSaveSettingsChecksTheNonceAndRedirectsAfterSaving(): void {
+        $result = $this->saveRequest(['user' => 1, 'referer' => 'https://example.test/wp-admin/admin.php?page=geweb-ai-search']);
+
+        self::assertSame('geweb_ai_search_save_settings', $result['nonce']);
+        self::assertStringContainsString('geweb_saved=1', (string) $result['redirect']);
+    }
+
+    public function testSaveSettingsRefusesUsersWithoutTheCapability(): void {
+        $result = $this->saveRequest(['user' => 2]);
+
+        self::assertSame('Insufficient permissions', $result['error'] ?? '');
+        self::assertNull($result['redirect']);
+    }
+
     public function testTheClientScriptIsLoadedWithItsHandle(): void {
         $handle = PluginUpdateGuard::enqueueClientScript(true);
 
@@ -174,6 +200,29 @@ final class SettingsFeedbackTest extends TestCase {
         self::assertFalse($config['active']);
         self::assertFalse($config['autoReload']);
         self::assertSame(0, $config['retryAfter']);
+    }
+
+    /** A separate request runs saveSettings() through to its exit. */
+    private function saveRequest(array $input): array {
+        $coverage = PHPUnit\Runner\CodeCoverage::instance();
+        $environment = getenv();
+        $environment['AVPVH_TEST_REQUEST_COVERAGE'] = $coverage->isActive() ? '1' : '0';
+        $process = proc_open([PHP_BINARY, __DIR__ . '/fixtures/settings-save-request.php'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $environment);
+        self::assertIsResource($process);
+        fwrite($pipes[0], json_encode($input, JSON_THROW_ON_ERROR));
+        fclose($pipes[0]);
+        $output = (string) stream_get_contents($pipes[1]);
+        $errors = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), $errors);
+        $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        if ($coverage->isActive()) {
+            self::assertArrayHasKey('coverage', $result, 'The child must use the parent coverage driver.');
+            $coverage->codeCoverage()->append(RawCodeCoverageData::fromXdebugWithoutPathCoverage($result['coverage']));
+        }
+
+        return $result;
     }
 
     private function makeBuilder(): AdminPageConfigBuilder {

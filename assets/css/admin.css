@@ -91,3 +91,8 @@
         color: #8a5a00;
     }
 }
+
+.geweb-ai-update-pause-notice .geweb-ai-update-pause-reload {
+	margin-left: 8px;
+	vertical-align: baseline;
+}

@@ -583,3 +583,34 @@ mark.geweb-ai-find-mark--current {
     clip-path: inset(50%);
     white-space: nowrap;
 }
+
+/* Notice for the short pause after a plugin update (assets/js/update-pause.js). */
+.geweb-ai-update-pause-notice--floating {
+	position: fixed;
+	left: 50%;
+	bottom: 24px;
+	z-index: 100000;
+	transform: translateX(-50%);
+	max-width: min(560px, calc(100vw - 32px));
+	padding: 10px 16px;
+	border-left: 4px solid #dba617;
+	border-radius: 4px;
+	background: #fff;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+	color: #1d2327;
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.geweb-ai-update-pause-notice--floating.notice-success {
+	border-left-color: #00a32a;
+}
+
+.geweb-ai-update-pause-notice--floating p {
+	margin: 0;
+}
+
+.geweb-ai-update-pause-notice--floating .geweb-ai-update-pause-reload {
+	margin-left: 8px;
+	cursor: pointer;
+}

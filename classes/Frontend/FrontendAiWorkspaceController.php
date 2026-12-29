@@ -104,6 +104,8 @@ class FrontendAiWorkspaceController {
             $models = array_values(array_unique($models));
         }
 
+        $updatePauseHandle = PluginUpdateGuard::enqueueClientScript();
+
         wp_enqueue_script(
             'geweb-ai-search-user-key',
             AVPVH_SRCH_URL . 'assets/js/ai-user-key.js',
@@ -155,7 +157,7 @@ class FrontendAiWorkspaceController {
         wp_enqueue_script(
             'geweb-ai-search',
             AVPVH_SRCH_URL . 'assets/script.js',
-            ['jquery', 'geweb-ai-search-shared', 'geweb-ai-search-page-match', 'geweb-ai-search-modal', 'geweb-ai-search-sources'],
+            ['jquery', $updatePauseHandle, 'geweb-ai-search-shared', 'geweb-ai-search-page-match', 'geweb-ai-search-modal', 'geweb-ai-search-sources'],
             AssetVersion::forRelativePath('assets/script.js'),
             true
         );

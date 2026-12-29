@@ -85,4 +85,47 @@ test.describe('Admin settings', () => {
 		expect(retry.status).toBe(200);
 		expect(retry.body?.success).toBe(true);
 	});
+	test('Save Settings confirms the save', async ({ page, baseURL }) => {
+		test.skip(!allowsWrites(baseURL), 'saves settings; only on local sites or with E2E_ALLOW_WRITES=1');
+		const errors = collectPageErrors(page);
+		await page.goto(`${ADMIN_PAGE}&geweb_tab=general`);
+
+		// Save the form as it is: the button only needs to be clickable.
+		await page.locator('#geweb-save-settings').evaluate((button) => {
+			button.disabled = false;
+		});
+		await Promise.all([
+			page.waitForURL(/geweb_saved=1|page=geweb-ai-search/),
+			page.locator('#geweb-save-settings').click(),
+		]);
+
+		await expect(page.locator('.geweb-ai-settings-saved-notice')).toContainText('Settings saved.');
+		// WordPress strips the flag again, so a reload shows no stale notice.
+		await expect.poll(() => page.url()).not.toContain('geweb_saved');
+		expect(errors, 'uncaught JavaScript errors').toEqual([]);
+	});
+
+	test('the pause after an update is explained instead of failing silently', async ({ page }) => {
+		const errors = collectPageErrors(page);
+		await page.goto(`${ADMIN_PAGE}&geweb_tab=general`);
+
+		// Answer the next list request the way the server does during the pause.
+		await page.route('**/admin-ajax.php', (route) => route.fulfill({
+			status: 503,
+			contentType: 'application/json',
+			body: JSON.stringify({
+				success: false,
+				data: { message: 'AV-PvH AI Search is updating. Files are temporarily unavailable.', plugin_updating: true, retry_after: 2 },
+			}),
+		}));
+		await page.locator('.nav-tab-wrapper [data-geweb-tab="documents"]').click();
+
+		const notice = page.locator('#geweb-ai-update-pause-notice');
+		await expect(notice).toContainText('Files are temporarily unavailable.');
+		await expect(notice).toContainText(/Try again in \d+ s\./);
+		await expect(notice).toContainText('The update is done.', { timeout: 10_000 });
+		await expect(notice.locator('.geweb-ai-update-pause-reload')).toBeVisible();
+		await page.unroute('**/admin-ajax.php');
+		expect(errors, 'uncaught JavaScript errors').toEqual([]);
+	});
 });

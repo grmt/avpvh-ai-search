@@ -16,6 +16,7 @@ if (!function_exists('wp_create_nonce')) { function wp_create_nonce($action = -1
 if (!function_exists('is_admin')) { function is_admin(): bool { return false; } }
 if (!function_exists('get_locale')) { function get_locale(): string { return 'nl_NL'; } }
 if (!function_exists('is_page')) { function is_page($page = ''): bool { return false; } }
+if (!defined('WEEK_IN_SECONDS')) { define('WEEK_IN_SECONDS', 7 * DAY_IN_SECONDS); }
 if (!defined('AVPVH_SRCH_URL')) { define('AVPVH_SRCH_URL', 'https://example.test/wp-content/plugins/avpvh-ai-search/'); }
 if (!function_exists('is_singular')) { function is_singular($types = ''): bool { return false; } }
 
@@ -560,6 +561,23 @@ final class PassageSearchTest extends TestCase {
         $controller = new FrontendAiWorkspaceController(static fn(): string => '', static fn(): array => [], static fn(): array => []);
         $controller->enqueueScripts();
         self::assertStringEndsWith('assets/js/ai-page-find.js', $GLOBALS['passage_test_scripts']['geweb-ai-search-page-find'] ?? '');
+    }
+
+    public function testTheFullWorkspaceExplainsThePauseAfterAnUpdate(): void {
+        $GLOBALS['security_user'] = 1;
+        $GLOBALS['security_caps'] = [1 => ['read' => true, 'edit_posts' => true]];
+        $GLOBALS['passage_test_scripts'] = [];
+        $GLOBALS['avpvh_test_options']['geweb_aisearch_frontend_ai_interface'] = 'modal';
+        $this->workspacePage();
+        $controller = new FrontendAiWorkspaceController(static fn(): string => '', static fn(): array => [], static fn(): array => []);
+        $controller->enqueueScripts();
+        $handles = array_keys($GLOBALS['passage_test_scripts']);
+        self::assertContains('geweb-ai-search', $handles, 'the full workspace is loaded');
+        self::assertLessThan(
+            array_search('geweb-ai-search', $handles, true),
+            array_search(\Geweb\AISearch\PluginUpdateGuard::CLIENT_SCRIPT_HANDLE, $handles, true),
+            'update-pause.js loads before the workspace script'
+        );
     }
 
     /** The page the AI workspace lives on, so no page has to be created. */

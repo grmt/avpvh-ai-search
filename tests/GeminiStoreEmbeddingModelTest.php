@@ -377,10 +377,18 @@ final class GeminiStoreEmbeddingModelTest extends TestCase {
         UserScope::updateSharedSearchScopedOption('geweb_aisearch_gemini_store_documents_cache_time', ['fileSearchStores/active-store' => time()], false);
         UserScope::updateGroupScopedOption('geweb_aisearch_referenced_documents_cache', [], false);
         UserScope::updateGroupScopedOption('geweb_aisearch_referenced_documents_cache_time', time(), false);
+        // Coming back from Save Settings shows a confirmation; during the
+        // update pause the notice carries the id update-pause.js reuses.
+        $_GET['geweb_saved'] = '1';
+        update_option('geweb_aisearch_update_guard_until', time() + 30, false);
         $context = $builder->build();
+        unset($_GET['geweb_saved']);
+        update_option('geweb_aisearch_update_guard_until', 0, false);
         ob_start();
         (new AdminPageRenderer())->render($context);
         $pageHtml = (string) ob_get_clean();
+        self::assertStringContainsString('Settings saved.', $pageHtml);
+        self::assertStringContainsString('id="geweb-ai-update-pause-notice"', $pageHtml);
         self::assertStringContainsString('geweb_ai_search_store_embedding_model', $pageHtml);
         self::assertStringContainsString('Active store embedding model: <code>gemini-embedding-2</code>', $pageHtml);
         self::assertStringContainsString('geweb_ai_search_create_store', $pageHtml);

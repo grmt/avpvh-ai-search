@@ -50,6 +50,30 @@ class PluginUpdateGuard {
         ];
     }
 
+    /**
+     * Settings for assets/js/update-pause.js, which explains the pause on the page.
+     *
+     * @return array<string,mixed>
+     */
+    public static function buildClientConfig(bool $autoReload = false): array {
+        $active = self::isActive();
+
+        return [
+            'active' => $active,
+            'autoReload' => $autoReload,
+            'message' => self::getNoticeMessage(),
+            'retryAfter' => $active ? self::getRetryAfterSeconds() : 0,
+            'i18n' => [
+                'message' => __('AV-PvH AI Search is updating.', 'avpvh-ai-search'),
+                /* translators: %d: number of seconds until the update pause ends. */
+                'countdown' => __('Try again in %d s.', 'avpvh-ai-search'),
+                'ready' => __('The update is done. Reload the page, or try again.', 'avpvh-ai-search'),
+                'reloading' => __('The update is done. Reloading the page…', 'avpvh-ai-search'),
+                'reload' => __('Reload page', 'avpvh-ai-search'),
+            ],
+        ];
+    }
+
     private static function getGuardSeconds(): int {
         $seconds = (int) apply_filters('geweb_aisearch_update_guard_seconds', self::DEFAULT_GUARD_SECONDS);
         return max(15, $seconds);

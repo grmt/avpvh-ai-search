@@ -70,6 +70,7 @@ class AdminPageConfigBuilder {
         $guardContext = $this->buildPluginUpdateGuardContext();
         $panelContext = $this->buildPanelContext($provider, $cacheContext, $guardContext, $activeTab);
         $workspaceContext = $this->buildWorkspaceContext();
+        $conflictNotice = $this->getConflictNotice();
 
         $result = array_merge(
             $providerContext,
@@ -86,7 +87,8 @@ class AdminPageConfigBuilder {
                 'statusColorError' => '#d63638',
                 'statusColorNeutral' => '#646970',
                 'statusColorSuccess' => '#46b450',
-                'conflictNotice' => $this->getConflictNotice(),
+                'conflictNotice' => $conflictNotice,
+                'settingsSavedNotice' => $conflictNotice === '' && $this->wasSettingsSaveRedirect(),
                 'adminPanelsNeedPreload' => $this->adminPanelsNeedPreload($activeTab, $cacheContext, $guardContext),
             ]
         );
@@ -404,6 +406,11 @@ class AdminPageConfigBuilder {
             'geminiDeprecationsUrl' => self::GEMINI_DEPRECATIONS_URL,
             'geminiLatestModelUrl' => self::GEMINI_LATEST_MODEL_URL,
         ];
+    }
+
+    private function wasSettingsSaveRedirect(): bool {
+        // Only a flag in the URL: it says which notice to show and changes nothing.
+        return !empty($_GET['geweb_saved']); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
     }
 
     private function getConflictNotice(): string {

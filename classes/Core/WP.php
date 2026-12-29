@@ -17,6 +17,9 @@ class WP {
     private const FRONTEND_AI_REWRITE_SLUG = 'ai-search-workspace';
     private const FRONTEND_AI_REWRITE_VERSION = '2';
     private const ADMIN_PAGE_PATH = 'admin.php?page=geweb-ai-search';
+    private const ADMIN_PAGE_HOOK_SUFFIX = 'toplevel_page_geweb-ai-search';
+    private const SETTINGS_SAVED_QUERY_ARG = 'geweb_saved';
+    private const CONFLICT_QUERY_ARG = 'geweb_conflict';
     private const MESSAGE_INSUFFICIENT_PERMISSIONS = 'Insufficient permissions';
     private ConversationManager $conversationManager;
     private AiChatJobStore $aiChatJobStore;
@@ -71,6 +74,7 @@ class WP {
 
         add_action('admin_menu', [$this, 'adminMenu']);
         add_action('admin_post_geweb_save', [$this, 'saveSettings']);
+        add_filter('removable_query_args', [self::class, 'addRemovableQueryArgs']);
         add_filter('plugin_action_links_' . plugin_basename(AVPVH_SRCH_PATH . 'avpvh-ai-search.php'), [$this, 'addPluginActionLinks']);
 
         GuestAccess::registerFrontendAjax('geweb_search', [$this, 'ajaxSearch']);
@@ -288,32 +292,41 @@ class WP {
 
             $settingsManager = new AdminSettingsManager();
             $settingsManager->save();
-        } catch (OptimisticLockException $e) {
+        } catch (OptimisticLockException | \InvalidArgumentException $e) {
             // The message stays on the server: the URL only says there is one.
             set_transient(self::CONFLICT_NOTICE_TRANSIENT . get_current_user_id(), $e->getMessage(), MINUTE_IN_SECONDS);
-            $redirectUrl = add_query_arg(
-                [
-                    'geweb_conflict' => '1',
-                ],
-                wp_get_referer() ?: admin_url(self::ADMIN_PAGE_PATH)
-            );
-            wp_safe_redirect($redirectUrl);
-            exit;
-        } catch (\InvalidArgumentException $e) {
-            // The message stays on the server: the URL only says there is one.
-            set_transient(self::CONFLICT_NOTICE_TRANSIENT . get_current_user_id(), $e->getMessage(), MINUTE_IN_SECONDS);
-            $redirectUrl = add_query_arg(
-                [
-                    'geweb_conflict' => '1',
-                ],
-                wp_get_referer() ?: admin_url(self::ADMIN_PAGE_PATH)
-            );
-            wp_safe_redirect($redirectUrl);
+            wp_safe_redirect(self::buildSettingsRedirectUrl(self::CONFLICT_QUERY_ARG));
             exit;
         }
 
-        wp_safe_redirect(wp_get_referer());
+        wp_safe_redirect(self::buildSettingsRedirectUrl(self::SETTINGS_SAVED_QUERY_ARG));
         exit;
+    }
+
+    /**
+     * Back to the settings page the form came from, with one result flag.
+     * A flag from an earlier save is dropped, so the page shows only this result.
+     */
+    public static function buildSettingsRedirectUrl(string $resultQueryArg): string {
+        $referer = wp_get_referer();
+        $baseUrl = is_string($referer) && $referer !== '' ? $referer : admin_url(self::ADMIN_PAGE_PATH);
+        $baseUrl = remove_query_arg([self::SETTINGS_SAVED_QUERY_ARG, self::CONFLICT_QUERY_ARG], $baseUrl);
+
+        return add_query_arg([$resultQueryArg => '1'], $baseUrl);
+    }
+
+    /**
+     * WordPress strips these from the address bar after the page loads,
+     * so a reload does not show the notice again.
+     *
+     * @param array<int,string> $args
+     * @return array<int,string>
+     */
+    public static function addRemovableQueryArgs(array $args): array {
+        $args[] = self::SETTINGS_SAVED_QUERY_ARG;
+        $args[] = self::CONFLICT_QUERY_ARG;
+
+        return $args;
     }
 
     /**
@@ -363,7 +376,7 @@ class WP {
      *
      * @return void
      */
-    public function enqueueAdminScripts(): void {
+    public function enqueueAdminScripts(string $hookSuffix = ''): void {
         // Index columns, cache viewers and settings are for editors and up;
         // subscribers on their profile page get no admin action nonces.
         if (!current_user_can('edit_posts')) {
@@ -386,6 +399,15 @@ class WP {
         );
 
         wp_enqueue_script(
+            'geweb-ai-search-update-pause',
+            AVPVH_SRCH_URL . 'assets/js/update-pause.js',
+            ['jquery'],
+            AssetVersion::forRelativePath('assets/js/update-pause.js'),
+            true
+        );
+        wp_localize_script('geweb-ai-search-update-pause', 'gewebAisearchUpdatePause', PluginUpdateGuard::buildClientConfig($hookSuffix === self::ADMIN_PAGE_HOOK_SUFFIX));
+
+        wp_enqueue_script(
             'geweb-ai-search-admin-utils',
             AVPVH_SRCH_URL . 'assets/js/admin-utils.js',
             ['jquery'],
@@ -404,7 +426,7 @@ class WP {
         wp_enqueue_script(
             'geweb-ai-search-admin',
             AVPVH_SRCH_URL . 'assets/admin.js',
-            ['jquery', 'geweb-ai-search-markdown-renderer', 'geweb-ai-search-admin-utils', 'geweb-ai-search-admin-markdown'],
+            ['jquery', 'geweb-ai-search-update-pause', 'geweb-ai-search-markdown-renderer', 'geweb-ai-search-admin-utils', 'geweb-ai-search-admin-markdown'],
             AssetVersion::forRelativePath('assets/admin.js'),
             true
         );

@@ -105,6 +105,15 @@ class FrontendAiWorkspaceController {
         }
 
         wp_enqueue_script(
+            'geweb-ai-search-update-pause',
+            AVPVH_SRCH_URL . 'assets/js/update-pause.js',
+            ['jquery'],
+            AssetVersion::forRelativePath('assets/js/update-pause.js'),
+            true
+        );
+        wp_localize_script('geweb-ai-search-update-pause', 'gewebAisearchUpdatePause', PluginUpdateGuard::buildClientConfig());
+
+        wp_enqueue_script(
             'geweb-ai-search-user-key',
             AVPVH_SRCH_URL . 'assets/js/ai-user-key.js',
             [],
@@ -155,7 +164,7 @@ class FrontendAiWorkspaceController {
         wp_enqueue_script(
             'geweb-ai-search',
             AVPVH_SRCH_URL . 'assets/script.js',
-            ['jquery', 'geweb-ai-search-shared', 'geweb-ai-search-page-match', 'geweb-ai-search-modal', 'geweb-ai-search-sources'],
+            ['jquery', 'geweb-ai-search-update-pause', 'geweb-ai-search-shared', 'geweb-ai-search-page-match', 'geweb-ai-search-modal', 'geweb-ai-search-sources'],
             AssetVersion::forRelativePath('assets/script.js'),
             true
         );

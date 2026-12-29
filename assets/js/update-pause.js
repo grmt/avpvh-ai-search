@@ -47,7 +47,7 @@
 			}
 		}
 
-		if (!data || data.plugin_updating !== true) {
+		if (data?.plugin_updating !== true) {
 			return null;
 		}
 
@@ -64,7 +64,7 @@
 	function placeNotice(notice) {
 		const heading = document.querySelector('#wpbody-content .wrap > h1');
 		if (heading) {
-			heading.insertAdjacentElement('afterend', notice);
+			heading.after(notice);
 			return;
 		}
 

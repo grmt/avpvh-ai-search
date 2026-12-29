@@ -22,7 +22,7 @@ $fieldHelper = new \Geweb\AISearch\AdminSettingFieldHelper();
                 <div class="notice notice-success is-dismissible geweb-ai-settings-saved-notice"><p><?php echo esc_html__('Settings saved.', 'avpvh-ai-search'); ?></p></div>
             <?php endif; ?>
             <?php if (!empty($pluginUpdateGuardActive)): ?>
-                <div id="geweb-ai-update-pause-notice" class="notice notice-warning geweb-ai-update-pause-notice" role="status" aria-live="polite"><p><?php echo esc_html((string) $pluginUpdateGuardMessage); ?></p></div>
+                <div id="geweb-ai-update-pause-notice" class="notice notice-warning geweb-ai-update-pause-notice"><p><?php echo esc_html((string) $pluginUpdateGuardMessage); ?></p></div>
             <?php endif; ?>
             <?php if (!empty($setupChecklistItems) && is_array($setupChecklistItems)): ?>
                 <?php AdminSetupChecklist::renderSettingsBanner($setupChecklistItems); ?>

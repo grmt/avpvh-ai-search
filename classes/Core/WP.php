@@ -284,23 +284,29 @@ class WP {
             wp_die(esc_html(self::MESSAGE_INSUFFICIENT_PERMISSIONS));
         }
 
+        wp_safe_redirect(self::saveSettingsAndGetRedirectUrl());
+        exit;
+    }
+
+    /**
+     * Save the settings form and say where to go next: back to the form,
+     * with a flag for the notice that tells how the save went.
+     */
+    public static function saveSettingsAndGetRedirectUrl(): string {
         try {
             $expectedRevision = GroupDataRevision::extractExpectedRevisionFromRequest('geweb_ai_search_group_revision');
             if ($expectedRevision !== '') {
                 GroupDataRevision::assertExpectedRevision($expectedRevision);
             }
 
-            $settingsManager = new AdminSettingsManager();
-            $settingsManager->save();
+            (new AdminSettingsManager())->save();
         } catch (OptimisticLockException | \InvalidArgumentException $e) {
             // The message stays on the server: the URL only says there is one.
             set_transient(self::CONFLICT_NOTICE_TRANSIENT . get_current_user_id(), $e->getMessage(), MINUTE_IN_SECONDS);
-            wp_safe_redirect(self::buildSettingsRedirectUrl(self::CONFLICT_QUERY_ARG));
-            exit;
+            return self::buildSettingsRedirectUrl(self::CONFLICT_QUERY_ARG);
         }
 
-        wp_safe_redirect(self::buildSettingsRedirectUrl(self::SETTINGS_SAVED_QUERY_ARG));
-        exit;
+        return self::buildSettingsRedirectUrl(self::SETTINGS_SAVED_QUERY_ARG);
     }
 
     /**
@@ -398,14 +404,7 @@ class WP {
             true
         );
 
-        wp_enqueue_script(
-            'geweb-ai-search-update-pause',
-            AVPVH_SRCH_URL . 'assets/js/update-pause.js',
-            ['jquery'],
-            AssetVersion::forRelativePath('assets/js/update-pause.js'),
-            true
-        );
-        wp_localize_script('geweb-ai-search-update-pause', 'gewebAisearchUpdatePause', PluginUpdateGuard::buildClientConfig($hookSuffix === self::ADMIN_PAGE_HOOK_SUFFIX));
+        $updatePauseHandle = PluginUpdateGuard::enqueueClientScript($hookSuffix === self::ADMIN_PAGE_HOOK_SUFFIX);
 
         wp_enqueue_script(
             'geweb-ai-search-admin-utils',
@@ -426,7 +425,7 @@ class WP {
         wp_enqueue_script(
             'geweb-ai-search-admin',
             AVPVH_SRCH_URL . 'assets/admin.js',
-            ['jquery', 'geweb-ai-search-update-pause', 'geweb-ai-search-markdown-renderer', 'geweb-ai-search-admin-utils', 'geweb-ai-search-admin-markdown'],
+            ['jquery', $updatePauseHandle, 'geweb-ai-search-markdown-renderer', 'geweb-ai-search-admin-utils', 'geweb-ai-search-admin-markdown'],
             AssetVersion::forRelativePath('assets/admin.js'),
             true
         );

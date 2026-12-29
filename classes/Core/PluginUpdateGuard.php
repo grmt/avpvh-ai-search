@@ -7,6 +7,7 @@ class PluginUpdateGuard {
     private const OPTION_VERSION = 'geweb_aisearch_runtime_version';
     private const OPTION_GUARD_UNTIL = 'geweb_aisearch_update_guard_until';
     private const DEFAULT_GUARD_SECONDS = 90;
+    public const CLIENT_SCRIPT_HANDLE = 'geweb-ai-search-update-pause';
 
     public static function boot(): void {
         $currentVersion = defined('AVPVH_SRCH_VERSION') ? (string) AVPVH_SRCH_VERSION : '';
@@ -72,6 +73,22 @@ class PluginUpdateGuard {
                 'reload' => __('Reload page', 'avpvh-ai-search'),
             ],
         ];
+    }
+
+    /**
+     * Load assets/js/update-pause.js with its settings; returns the script handle.
+     */
+    public static function enqueueClientScript(bool $autoReload = false): string {
+        wp_enqueue_script(
+            self::CLIENT_SCRIPT_HANDLE,
+            AVPVH_SRCH_URL . 'assets/js/update-pause.js',
+            ['jquery'],
+            AssetVersion::forRelativePath('assets/js/update-pause.js'),
+            true
+        );
+        wp_localize_script(self::CLIENT_SCRIPT_HANDLE, 'gewebAisearchUpdatePause', self::buildClientConfig($autoReload));
+
+        return self::CLIENT_SCRIPT_HANDLE;
     }
 
     private static function getGuardSeconds(): int {

@@ -3,10 +3,49 @@ declare(strict_types=1);
 
 use Geweb\AISearch\{
     AdminPageConfigBuilder,
+    GroupDataRevision,
     PluginUpdateGuard,
     WP
 };
 use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/security-stubs.php';
+
+if (!defined('AVPVH_SRCH_URL')) {
+    define('AVPVH_SRCH_URL', 'https://example.test/wp-content/plugins/avpvh-ai-search/');
+}
+
+if (!function_exists('wp_enqueue_script')) {
+    // Same recorder as PassageSearchTest, whichever file defines it first.
+    function wp_enqueue_script(string $handle, string $src = '', array $deps = [], $ver = false, $args = []): void {
+        $GLOBALS['passage_test_scripts'][$handle] = $src;
+    }
+}
+if (!function_exists('wp_enqueue_style')) {
+    function wp_enqueue_style(string $handle, string $src = '', array $deps = [], $ver = false): void {}
+}
+if (!function_exists('wp_localize_script')) {
+    function wp_localize_script(string $handle, string $name, array $data): bool { return true; }
+}
+if (!function_exists('wp_create_nonce')) {
+    function wp_create_nonce($action = -1): string { return 'nonce'; }
+}
+if (!function_exists('wp_generate_uuid4')) {
+    function wp_generate_uuid4(): string {
+        return '00000000-0000-4000-8000-' . substr(md5(uniqid('', true)), 0, 12);
+    }
+}
+if (!function_exists('get_transient')) {
+    function get_transient(string $transient) {
+        return $GLOBALS['avpvh_test_options']['_transient_' . $transient] ?? false;
+    }
+}
+if (!function_exists('set_transient')) {
+    function set_transient(string $transient, $value, int $expiration = 0): bool {
+        $GLOBALS['avpvh_test_options']['_transient_' . $transient] = $value;
+        return true;
+    }
+}
 
 if (!function_exists('wp_get_referer')) {
     function wp_get_referer() {
@@ -34,11 +73,42 @@ if (!function_exists('remove_query_arg')) {
 final class SettingsFeedbackTest extends TestCase {
     protected function setUp(): void {
         $GLOBALS['avpvh_test_options'] = [];
-        unset($GLOBALS['avpvh_test_referer'], $_GET['geweb_saved'], $_GET['geweb_conflict']);
+        $GLOBALS['security_user'] = 1;
+        $GLOBALS['security_caps'] = [1 => ['edit_posts' => true, 'manage_options' => true]];
+        $GLOBALS['passage_test_scripts'] = [];
+        unset($GLOBALS['avpvh_test_referer'], $_GET['geweb_saved'], $_GET['geweb_conflict'], $_POST['geweb_ai_search_group_revision']);
     }
 
     protected function tearDown(): void {
-        unset($GLOBALS['avpvh_test_referer'], $_GET['geweb_saved'], $_GET['geweb_conflict']);
+        unset($GLOBALS['avpvh_test_referer'], $_GET['geweb_saved'], $_GET['geweb_conflict'], $_POST['geweb_ai_search_group_revision']);
+    }
+
+    public function testAStaleSaveGoesBackWithTheConflictFlagAndMessage(): void {
+        GroupDataRevision::touch();
+        $_POST['geweb_ai_search_group_revision'] = 'revision-from-an-old-page';
+
+        $url = WP::saveSettingsAndGetRedirectUrl();
+
+        self::assertStringContainsString('geweb_conflict=1', $url);
+        self::assertStringNotContainsString('geweb_saved', $url);
+        self::assertStringContainsString('changed shared AI settings', (string) get_transient(WP::CONFLICT_NOTICE_TRANSIENT . '1'));
+    }
+
+    public function testTheClientScriptIsLoadedWithItsHandle(): void {
+        $handle = PluginUpdateGuard::enqueueClientScript(true);
+
+        self::assertSame(PluginUpdateGuard::CLIENT_SCRIPT_HANDLE, $handle);
+        self::assertStringEndsWith('assets/js/update-pause.js', $GLOBALS['passage_test_scripts'][$handle] ?? '');
+    }
+
+    public function testTheDashboardLoadsTheClientScriptBeforeTheAdminScript(): void {
+        $wp = (new ReflectionClass(WP::class))->newInstanceWithoutConstructor();
+
+        $wp->enqueueAdminScripts('toplevel_page_geweb-ai-search');
+
+        $handles = array_keys($GLOBALS['passage_test_scripts']);
+        self::assertContains(PluginUpdateGuard::CLIENT_SCRIPT_HANDLE, $handles);
+        self::assertLessThan(array_search('geweb-ai-search-admin', $handles, true), array_search(PluginUpdateGuard::CLIENT_SCRIPT_HANDLE, $handles, true));
     }
 
     public function testSaveRedirectsBackToTheFormWithOnlyTheSavedFlag(): void {

@@ -62,6 +62,7 @@ class WP {
         StoreSiteBinding::registerHooks();
         GuestRateLimiter::registerHooks();
         WorkspaceMembershipService::registerHooks();
+        WorkspaceAdministratorAdoption::registerHooks();
         (new WorkspacePageVisibility())->registerHooks();
         (new ChatLetterController())->registerHooks();
         (new UserGeminiKeyController())->registerHooks();

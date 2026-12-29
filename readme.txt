@@ -4,7 +4,7 @@ Tags: search, ai, gemini, artificial intelligence, semantic search
 Requires at least: 7.1
 Tested up to: 7.1
 Requires PHP: 8.4
-Stable tag: 3.4.0
+Stable tag: 3.5.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: avpvh-ai-search
@@ -170,6 +170,11 @@ Available filters:
 * `geweb_aisearch_ai_textarea_placeholder` - AI question textarea placeholder
 
 == Changelog ==
+
+= 3.5.0 =
+* Fixed: in the short pause after a plugin update, buttons and tabs no longer seem to do nothing. The page shows that the plugin is updating, counts down until it can be used again, and then offers a Reload button; a settings page opened during the pause reloads by itself when it ends, unless a form was changed.
+* Fixed: Save Settings now confirms the save with a "Settings saved." notice.
+* Changed: browser tests run on the shared Playwright setup.
 
 = 3.4.0 =
 * Added: Store Embedding Model setting in General settings (`models/gemini-embedding-2` multimodal or `models/gemini-embedding-001` text-only) passed on `POST /v1beta/fileSearchStores`, plus active-store display and a sortable Embedding Model column on the Gemini Stores tab.

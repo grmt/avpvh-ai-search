@@ -4,7 +4,7 @@ Tags: search, ai, gemini, artificial intelligence, semantic search
 Requires at least: 7.1
 Tested up to: 7.1
 Requires PHP: 8.4
-Stable tag: 3.5.0
+Stable tag: 3.5.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: avpvh-ai-search
@@ -170,6 +170,9 @@ Available filters:
 * `geweb_aisearch_ai_textarea_placeholder` - AI question textarea placeholder
 
 == Changelog ==
+
+= 3.5.1 =
+* Fixed: an administrator created or promoted after the workspace upgrade now joins the site's only workspace as its admin. Before, such an administrator had no workspace, and the dashboard reported the Gemini API key and File Search store as missing although they were set. Other users still join only when an administrator adds them.
 
 = 3.5.0 =
 * Fixed: in the short pause after a plugin update, buttons and tabs no longer seem to do nothing. The page shows that the plugin is updating, counts down until it can be used again, and then offers a Reload button; a settings page opened during the pause reloads by itself when it ends, unless a form was changed.

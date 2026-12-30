@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Geweb\AISearch\{ChatArchiveController, ConversationAjaxController, ConversationManager, ConversationSharing, FrontendAiAccess, UserScope, UserScopeMigration, WorkspacePageVisibility};
+use Geweb\AISearch\{ChatArchiveController, ConversationAjaxController, ConversationManager, ConversationSharing, FrontendAiAccess, UserScope, UserScopeMigration, WorkspaceAdministratorAdoption, WorkspacePageVisibility};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/security-stubs.php';
@@ -213,6 +213,47 @@ final class GroupWorkspacesTest extends TestCase {
         $assign->invoke(null, 'board');
         self::assertSame([], $GLOBALS['security_user_meta'][4]);
         self::assertSame('board', $GLOBALS['security_user_meta'][5]['geweb_ai_workspace_memberships'][0]['workspace_id']);
+    }
+
+    public function testNewAdministratorJoinsTheOnlyWorkspaceAsAdmin(): void {
+        unset($GLOBALS['avpvh_test_options']['geweb_ai_workspace_definitions']['press']);
+        WorkspaceAdministratorAdoption::registerHooks();
+        foreach (['user_register', 'set_user_role', 'add_user_role', 'granted_super_admin'] as $hook) {
+            self::assertSame([WorkspaceAdministratorAdoption::class, 'adopt'], $GLOBALS['security_actions'][$hook]);
+        }
+
+        $GLOBALS['security_caps'][6] = ['manage_options' => true];
+        $GLOBALS['security_user_meta'][6] = [];
+        WorkspaceAdministratorAdoption::adopt('6');
+        self::assertSame(
+            [['workspace_id' => 'board', 'role' => 'admin', 'external_groups' => []]],
+            $GLOBALS['security_user_meta'][6]['geweb_ai_workspace_memberships']
+        );
+        $GLOBALS['security_user'] = 6;
+        self::assertSame('board', UserScope::getCurrentWorkspaceId());
+    }
+
+    public function testAdoptionLeavesOthersAndExistingMembershipsAlone(): void {
+        unset($GLOBALS['avpvh_test_options']['geweb_ai_workspace_definitions']['press']);
+        $GLOBALS['security_caps'][2]['manage_options'] = true;
+        $GLOBALS['security_user_meta'][4] = [];
+        WorkspaceAdministratorAdoption::adopt(4);
+        WorkspaceAdministratorAdoption::adopt(2);
+        WorkspaceAdministratorAdoption::adopt(0);
+        self::assertSame([], $GLOBALS['security_user_meta'][4]);
+        self::assertSame('member', $GLOBALS['security_user_meta'][2]['geweb_ai_workspace_memberships'][0]['role']);
+        self::assertArrayNotHasKey(0, $GLOBALS['security_user_meta']);
+    }
+
+    public function testNoAdoptionWhenTheSiteHasSeveralWorkspaces(): void {
+        $GLOBALS['security_caps'][6] = ['manage_options' => true];
+        $GLOBALS['security_user_meta'][6] = [];
+        WorkspaceAdministratorAdoption::adopt(6);
+        self::assertSame([], $GLOBALS['security_user_meta'][6]);
+
+        $GLOBALS['avpvh_test_options']['geweb_ai_workspace_definitions'] = [];
+        WorkspaceAdministratorAdoption::adopt(6);
+        self::assertSame([], $GLOBALS['security_user_meta'][6]);
     }
 
     public function testWorkspacePagesAreHiddenFromNonMembers(): void {
